@@ -1,5 +1,8 @@
 package com.tracex.app.ui.remote
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,9 +49,10 @@ fun WolScreen(onBack: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = mac,
-                onValueChange = { mac = it },
+                onValueChange = { mac = it.replace(" ", "") },
                 label = { Text("Endereço MAC (ex.: AA:BB:CC:DD:EE:FF)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -56,6 +60,7 @@ fun WolScreen(onBack: () -> Unit) {
                 onValueChange = { broadcast = it },
                 label = { Text("IP de Broadcast") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -63,6 +68,7 @@ fun WolScreen(onBack: () -> Unit) {
                 onValueChange = { port = it.filter { c -> c.isDigit() } },
                 label = { Text("Porta UDP (9 ou 7)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(

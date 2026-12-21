@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -37,16 +38,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tracex.app.R
 import com.tracex.app.data.db.SpeedRecordDao
 import com.tracex.app.data.db.SpeedRecordEntity
 import com.tracex.app.engine.NetworkInfoEngine
-import com.tracex.app.engine.SpeedServerOption
+import com.tracex.app.engine.RouterTestResult
 import com.tracex.app.engine.SpeedTestEngine
 import com.tracex.app.engine.SpeedTestProgress
 import com.tracex.app.ui.components.SpeedGauge
 import com.tracex.app.ui.components.TraceXStandardTopBar
+import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
+import com.tracex.app.ui.theme.StatusRed
 import kotlinx.coroutines.launch
 
 @Composable
@@ -61,6 +65,7 @@ fun SpeedTestScreen(
     var tab by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(false) }
 
+    var selectedProvider by remember { mutableStateOf(SpeedTestEngine.providers.first()) }
     val countries = remember { SpeedTestEngine.servers.map { it.country }.distinct() }
     var selectedCountry by remember { mutableStateOf("Brasil") }
     val statesInCountry = remember(selectedCountry) {
@@ -71,11 +76,15 @@ fun SpeedTestScreen(
 
     var gatewayIp by remember { mutableStateOf("--") }
     var linkSpeedMbps by remember { mutableStateOf<Int?>(null) }
+    var frequencyMhz by remember { mutableStateOf<Int?>(null) }
+    var rssiDbm by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(Unit) {
         val info = NetworkInfoEngine.loadDetails(context)
         gatewayIp = info.gateway
         linkSpeedMbps = info.linkSpeedMbps
+        frequencyMhz = info.frequencyMhz
+        rssiDbm = info.rssiDbm
     }
 
     LaunchedEffect(selectedCountry, selectedState) {
@@ -86,7 +95,7 @@ fun SpeedTestScreen(
         if (match.state != selectedState) selectedState = match.state
     }
 
-    var state by remember { mutableStateOf(SpeedTestProgress("Pronto", 0.0, 0.0, 0.0, 0.0, 0.0)) }
+    var state by remember { mutableStateOf(SpeedTestProgress("Pronto", selectedProvider.name, 0.0, 0.0, 0.0, 0.0, 0.0)) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -104,62 +113,65 @@ fun SpeedTestScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Country selector
+                    // Tester / Provider selector
+                    Text("Provedor de Teste", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SpeedTestEngine.providers.forEach { p ->
+                            FilterChip(
+                                selected = selectedProvider.id == p.id,
+                                onClick = { if (!running) selectedProvider = p },
+                                label = { Text(p.name) }
+                            )
+                        }
+                    }
+
+                    // Country & State selector
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         countries.forEach { c ->
-                            FilterChip(selected = selectedCountry == c, onClick = { selectedCountry = c }, label = { Text(c) })
+                            FilterChip(selected = selectedCountry == c, onClick = { if (!running) selectedCountry = c }, label = { Text(c) })
                         }
                     }
-                    // State/Region selector inside country
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         statesInCountry.forEach { st ->
-                            FilterChip(selected = selectedState == st, onClick = { selectedState = st }, label = { Text("$selectedCountry • $st") })
+                            FilterChip(selected = selectedState == st, onClick = { if (!running) selectedState = st }, label = { Text("$selectedCountry • $st") })
                         }
                     }
-                    Text(
-                        text = "Servidor: ${selectedServer.label} (${selectedServer.country}/${selectedServer.state})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Testador: ${selectedProvider.name} (${selectedProvider.engineLabel})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            Text("Região: ${selectedServer.label} (${selectedServer.country}/${selectedServer.state}) • Dados: ${String.format("%.1f MB", state.transferredMb)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
 
                     SpeedGauge(mbps = state.currentMbps, phaseLabel = state.phase)
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricBox("Ping", "${String.format("%.1f", state.pingMs)} ms", Modifier.weight(1f))
-                        MetricBox("Jitter", "${String.format("%.1f", state.jitterMs)} ms", Modifier.weight(1f))
+                        MetricBox("Ping WAN", "${String.format("%.1f", state.pingMs)} ms", Modifier.weight(1f))
+                        MetricBox("Jitter WAN", "${String.format("%.1f", state.jitterMs)} ms", Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MetricBox("Download", "${String.format("%.2f", state.downloadMbps)} Mbps", Modifier.weight(1f))
                         MetricBox("Upload", "${String.format("%.2f", state.uploadMbps)} Mbps", Modifier.weight(1f))
                     }
 
-                    // Router test card
-                    state.routerResult?.let { r ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.6f))
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Roteador / Gateway (${r.gatewayIp})", fontWeight = FontWeight.Bold, color = StatusGreen)
-                                Text(
-                                    text = "Ping LAN: ${String.format("%.1f", r.avgPingMs)} ms • Jitter: ${String.format("%.1f", r.jitterMs)} ms • Perda: ${String.format("%.0f", r.packetLossPct)}% • Link: ${r.linkSpeedMbps?.let { "$it Mbps" } ?: "--"}",
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
+                    state.routerResult?.let { r -> RouterDiagnosticsCard(r) }
 
                     Button(
                         onClick = {
                             scope.launch {
                                 running = true
                                 val finalRes = SpeedTestEngine.runFullTest(
+                                    provider = selectedProvider,
                                     server = selectedServer,
                                     gatewayIp = gatewayIp,
                                     linkSpeedMbps = linkSpeedMbps,
+                                    frequencyMhz = frequencyMhz,
+                                    rssiDbm = rssiDbm,
                                     onUpdate = { state = it }
                                 )
                                 speedRecordDao.insert(
@@ -169,7 +181,7 @@ fun SpeedTestScreen(
                                         pingMs = finalRes.pingMs,
                                         jitterMs = finalRes.jitterMs,
                                         networkType = "${selectedServer.country}-${selectedServer.state}",
-                                        isp = selectedServer.label
+                                        isp = "${selectedProvider.name} • ${selectedServer.label}"
                                     )
                                 )
                                 running = false
@@ -178,7 +190,7 @@ fun SpeedTestScreen(
                         enabled = !running,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (running) "Testando…" else stringResource(R.string.action_start)) }
+                    ) { Text(if (running) "Executando teste real…" else stringResource(R.string.action_start)) }
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,6 +214,44 @@ fun SpeedTestScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RouterDiagnosticsCard(r: RouterTestResult) {
+    val qColor = when (r.qualityLabel) {
+        "Excelente", "Bom" -> StatusGreen
+        "Regular" -> StatusAmber
+        else -> StatusRed
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, qColor.copy(alpha = 0.65f))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Diagnóstico do Roteador / LAN", fontWeight = FontWeight.Bold, color = qColor)
+                Text(r.qualityLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = qColor)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            RouterKvRow("Gateway IP", r.gatewayIp)
+            RouterKvRow("Link Wi-Fi negociado", r.linkSpeedMbps?.let { "$it Mbps" } ?: "--")
+            RouterKvRow("Frequência / Sinal", "${r.frequencyMhz?.let { "$it MHz" } ?: "--"} • ${r.rssiDbm?.let { "$it dBm" } ?: "--"}")
+            RouterKvRow("Ping LAN (Mín / Méd / Máx)", "${String.format("%.1f", r.minPingMs)} / ${String.format("%.1f", r.avgPingMs)} / ${String.format("%.1f", r.maxPingMs)} ms")
+            RouterKvRow("Jitter / Perda LAN", "${String.format("%.1f", r.jitterMs)} ms • ${String.format("%.0f", r.packetLossPct)}%")
+            RouterKvRow("Portas Web do Roteador", r.openWebPort)
+            RouterKvRow("Vazão HTTP local estimada", r.estimatedThroughputMbps?.let { "${String.format("%.1f", it)} Mbps" } ?: "Indisponível")
+        }
+    }
+}
+
+@Composable
+private fun RouterKvRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
     }
 }
 

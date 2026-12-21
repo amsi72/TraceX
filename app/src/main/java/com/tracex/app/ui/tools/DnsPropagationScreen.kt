@@ -1,5 +1,8 @@
 package com.tracex.app.ui.tools
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,9 +56,10 @@ fun DnsPropagationScreen(onBack: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = domain,
-                onValueChange = { domain = it },
+                onValueChange = { domain = it.replace(" ", "") },
                 label = { Text("Domínio") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(

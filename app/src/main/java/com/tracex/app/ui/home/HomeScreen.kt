@@ -192,6 +192,7 @@ fun HomeScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var panelMode by remember { mutableIntStateOf(0) }
+    var selectedDrawerCategory by remember { mutableStateOf<Int?>(null) }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -278,13 +279,29 @@ fun HomeScreen(
                             val itemsInCat = allTools.filter { it.categoryIndex == catIdx }
                             val accent = categoryAccents[catIdx]
                             Row(
-                                modifier = Modifier.fillMaxWidth().clickable { expandedDrawerCategories[catIdx] = !isExpanded }.padding(horizontal = 16.dp, vertical = 11.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedDrawerCategory = catIdx
+                                        selectedTab = 0
+                                        scope.launch { drawerState.close() }
+                                    }
+                                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(categoryIcons[catIdx], contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Icon(if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
+                                Text(
+                                    stringResource(titleRes),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { expandedDrawerCategories[catIdx] = !isExpanded }) {
+                                    Icon(if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
+                                }
                             }
                             AnimatedVisibility(visible = isExpanded) {
                                 Column(modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 6.dp)) {
@@ -340,10 +357,10 @@ fun HomeScreen(
             },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.navigationBarsPadding()) {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.nav_home), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0; selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.nav_home), maxLines = 1) })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { onNavigate(Routes.FAVORITES) }, icon = { Icon(Icons.Default.Star, null) }, label = { Text(stringResource(R.string.nav_favorites), maxLines = 1) })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Build, null) }, label = { Text(stringResource(R.string.nav_tools), maxLines = 1) })
-                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.nav_system), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2; selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Build, null) }, label = { Text(stringResource(R.string.nav_tools), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3; selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.nav_system), maxLines = 1) })
                 }
             }
         ) { innerPadding ->
@@ -368,7 +385,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (selectedTab == 0 && queryLower.isBlank()) {
+                if (selectedTab == 0 && selectedDrawerCategory == null && queryLower.isBlank()) {
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
@@ -405,10 +422,32 @@ fun HomeScreen(
                     }
                 }
 
-                val filteredCategories = when (selectedTab) {
-                    2 -> listOf(1, 2, 3, 4)
-                    3 -> listOf(5)
-                    else -> if (queryLower.isNotBlank()) listOf(0, 1, 2, 3, 4, 5) else emptyList()
+                if (selectedTab == 0 && selectedDrawerCategory != null && queryLower.isBlank()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(categoryTitles[selectedDrawerCategory!!]),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = categoryAccents[selectedDrawerCategory!!]
+                            )
+                            TextButton(onClick = { selectedDrawerCategory = null }) {
+                                Text("Voltar ao início")
+                            }
+                        }
+                    }
+                }
+
+                val filteredCategories = when {
+                    queryLower.isNotBlank() -> listOf(0, 1, 2, 3, 4, 5)
+                    selectedTab == 0 && selectedDrawerCategory != null -> listOf(selectedDrawerCategory!!)
+                    selectedTab == 2 -> listOf(1, 2, 3, 4)
+                    selectedTab == 3 -> listOf(5)
+                    else -> emptyList()
                 }
 
                 filteredCategories.forEach { catIdx ->
@@ -435,10 +474,10 @@ fun HomeScreen(
                     }
                 }
 
-                if (selectedTab == 0 && queryLower.isBlank()) {
+                if (selectedTab == 0 && selectedDrawerCategory == null && queryLower.isBlank()) {
                     item {
                         Text(
-                            text = "Acesso rápido (sem duplicações)",
+                            text = stringResource(R.string.quick_access_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary

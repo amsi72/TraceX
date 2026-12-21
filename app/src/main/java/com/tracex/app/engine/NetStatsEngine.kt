@@ -34,33 +34,48 @@ object NetStatsEngine {
 
     private fun resolveFriendlyUid(pm: PackageManager, uid: Int): Pair<String, String> {
         when (uid) {
-            NetworkStats.Bucket.UID_REMOVED -> return "Apps removidos" to "removed"
-            NetworkStats.Bucket.UID_TETHERING -> return "Roteador Wi-Fi / Tethering" to "tethering"
-            NetworkStats.Bucket.UID_ALL -> return "Todo o tráfego" to "all"
-            Process.SYSTEM_UID, 1000 -> return "Sistema Android" to "android.system"
-            0 -> return "Kernel / Root do sistema" to "system.root"
-            1001 -> return "Telefonia / Rádio" to "android.phone"
-            1010 -> return "Serviço Wi-Fi" to "android.wifi"
-            1013 -> return "Servidor de mídia" to "android.media"
-            1017 -> return "Segurança / Keystore" to "android.keystore"
-            1021 -> return "Serviço GPS" to "android.gps"
-            1051 -> return "Resolvedor DNS do sistema" to "android.dns"
-            1073 -> return "Conectividade de rede" to "android.networkstack"
+            NetworkStats.Bucket.UID_REMOVED -> return "Apps removidos" to "Pacote desinstalado"
+            NetworkStats.Bucket.UID_TETHERING -> return "Roteador Wi-Fi / Tethering" to "Compartilhamento de rede"
+            NetworkStats.Bucket.UID_ALL -> return "Todo o tráfego" to "Agregado"
+            Process.SYSTEM_UID, 1000 -> return "Sistema Android" to "android.uid.system"
+            0 -> return "Kernel / Root do sistema" to "uid.0"
+            1001 -> return "Telefonia / Rádio" to "android.uid.phone"
+            1010 -> return "Serviço Wi-Fi" to "android.uid.wifi"
+            1013 -> return "Servidor de mídia" to "android.uid.media"
+            1017 -> return "Segurança / Keystore" to "android.uid.keystore"
+            1021 -> return "Serviço GPS" to "android.uid.gps"
+            1051 -> return "Resolvedor DNS do sistema" to "android.uid.dns"
+            1073 -> return "Conectividade de rede" to "android.uid.networkstack"
         }
+
         val pkgs = runCatching { pm.getPackagesForUid(uid) }.getOrNull()
         if (!pkgs.isNullOrEmpty()) {
-            val bestLabel = pkgs.firstNotNullOfOrNull { pkg ->
+            val resolvedLabels = pkgs.mapNotNull { pkg ->
                 runCatching {
-                    val info = pm.getApplicationInfo(pkg, 0)
-                    pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() && it != pkg }
+                    val info = pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                    val label = pm.getApplicationLabel(info).toString().trim()
+                    if (label.isNotBlank()) label to pkg else null
                 }.getOrNull()
             }
+            val primary = resolvedLabels.firstOrNull { it.first != it.second } ?: resolvedLabels.firstOrNull()
+            if (primary != null) {
+                val extraCount = pkgs.size - 1
+                val sub = if (extraCount > 0) "${primary.second} (+$extraCount)" else primary.second
+                return primary.first to sub
+            }
             val firstPkg = pkgs.first()
-            if (bestLabel != null) return bestLabel to firstPkg
-            val fallbackName = firstPkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
-            return "$fallbackName ($firstPkg)" to firstPkg
+            val readable = firstPkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+            return readable to firstPkg
         }
-        return if (uid < 10000) "Serviço interno do sistema" to "uid.$uid" else "Aplicativo do sistema" to "uid.$uid"
+
+        val nameForUid = runCatching { pm.getNameForUid(uid) }.getOrNull()
+        if (!nameForUid.isNullOrBlank()) {
+            val clean = nameForUid.substringBefore(':')
+            val readable = clean.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+            return readable to clean
+        }
+
+        return if (uid < 10000) "Serviço interno do sistema" to "UID $uid" else "App não identificado" to "UID $uid"
     }
 
     suspend fun queryLast30Days(

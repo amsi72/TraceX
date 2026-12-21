@@ -1,5 +1,8 @@
 package com.tracex.app.ui.network
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +54,7 @@ fun MacLookupScreen(onBack: () -> Unit) {
                 onValueChange = { macInput = it },
                 label = { Text("Endereço MAC (ex.: B8:27:EB:11:22:33)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(

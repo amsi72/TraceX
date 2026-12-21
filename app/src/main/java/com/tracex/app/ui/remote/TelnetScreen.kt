@@ -1,5 +1,8 @@
 package com.tracex.app.ui.remote
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,8 +55,10 @@ fun TelnetScreen(onBack: () -> Unit) {
         ) {
             if (!connected) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host / IP") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = host, onValueChange = { host = it.replace(" ", "") }, label = { Text("Host / IP") }, singleLine = true, modifier = Modifier.weight(1f))
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     OutlinedTextField(value = port, onValueChange = { port = it.filter { c -> c.isDigit() } }, label = { Text("Porta") }, singleLine = true, modifier = Modifier.weight(0.4f))
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 }
             }
             Button(

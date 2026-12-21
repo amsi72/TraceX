@@ -1,5 +1,8 @@
 package com.tracex.app.ui.tools
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,9 +51,10 @@ fun IpCalcScreen(onBack: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = ip,
-                    onValueChange = { ip = it },
+                    onValueChange = { ip = it.replace(" ", "") },
                     label = { Text("Endereço IPv4") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -58,6 +62,7 @@ fun IpCalcScreen(onBack: () -> Unit) {
                     onValueChange = { prefix = it.filter { c -> c.isDigit() } },
                     label = { Text("/CIDR") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     modifier = Modifier.weight(0.45f)
                 )
             }

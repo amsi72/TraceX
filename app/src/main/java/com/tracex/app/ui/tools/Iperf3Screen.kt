@@ -1,5 +1,8 @@
 package com.tracex.app.ui.tools
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,9 +68,10 @@ fun Iperf3Screen(onBack: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = host,
-                    onValueChange = { host = it },
+                    onValueChange = { host = it.replace(" ", "") },
                     label = { Text("Servidor iPerf3") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -75,6 +79,7 @@ fun Iperf3Screen(onBack: () -> Unit) {
                     onValueChange = { port = it.filter { c -> c.isDigit() } },
                     label = { Text("Porta") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     modifier = Modifier.weight(0.45f)
                 )
             }

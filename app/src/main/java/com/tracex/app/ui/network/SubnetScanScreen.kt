@@ -1,5 +1,8 @@
 package com.tracex.app.ui.network
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,6 +66,7 @@ fun SubnetScanScreen(onBack: () -> Unit) {
                 onValueChange = { cidrInput = it },
                 label = { Text("CIDR (ex.: 192.168.1.0/24)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(

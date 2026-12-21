@@ -1,5 +1,8 @@
 package com.tracex.app.ui.tools
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,9 +69,10 @@ fun TracerouteScreen(onBack: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = host,
-                onValueChange = { host = it },
+                onValueChange = { host = it.replace(" ", "") },
                 label = { Text("Host / IP") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(

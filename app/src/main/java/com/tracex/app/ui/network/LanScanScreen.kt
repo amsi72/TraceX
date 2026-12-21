@@ -38,6 +38,7 @@ import com.tracex.app.engine.LanHostResult
 import com.tracex.app.engine.LanScannerEngine
 import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.ui.components.TraceXStandardTopBar
+import com.tracex.app.ui.theme.StatusGreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,6 +78,9 @@ fun LanScanScreen(
                                 val results = LanScannerEngine.scanSubnet(
                                     cidrBaseIp = baseIp,
                                     prefixLength = 24,
+                                    gatewayIp = info.gateway,
+                                    gatewayBssid = info.bssid,
+                                    localIp = info.localIpv4,
                                     onProgress = { done, total -> progress = if (total > 0) done.toFloat() / total else 0f }
                                 )
                                 foundHosts = results
@@ -93,18 +97,25 @@ fun LanScanScreen(
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(foundHosts, key = { it.ip }) { host ->
+                            val hasRealMac = host.macAddress.length == 17 && host.macAddress.contains(":")
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                                border = BorderStroke(1.dp, if (hasRealMac) StatusGreen.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                             ) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(host.ip, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                         Text("${host.latencyMs} ms", color = MaterialTheme.colorScheme.primary)
                                     }
-                                    Text("MAC: ${host.macAddress} • ${host.vendor}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    val macLine = if (host.vendor.isNotBlank()) "MAC: ${host.macAddress} • ${host.vendor}" else "MAC: ${host.macAddress}"
+                                    Text(
+                                        text = macLine,
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (hasRealMac) StatusGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Text(host.hostname, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (host.openPorts.isNotEmpty()) {
                                         Text("Portas: ${host.openPorts.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)

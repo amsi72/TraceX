@@ -1,9 +1,9 @@
 package com.tracex.app.ui.components
 
 import android.graphics.Paint
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,15 +44,17 @@ fun SpeedGauge(
     val targetFraction = (mbps / maxScaleMbps).toFloat().coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "speed_gauge_sweep"
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "speed_gauge_needle"
     )
-    val ticks = listOf(0.0 to "0", 0.1f to "100", 0.25f to "250", 0.5f to "500", 0.75f to "750", 1.0f to "1G")
 
     Box(
         modifier = modifier
-            .width(268.dp)
-            .height(190.dp),
+            .width(276.dp)
+            .height(194.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -63,7 +65,6 @@ fun SpeedGauge(
             val cx = left + arcSize / 2f
             val cy = top + arcSize / 2f
 
-            // Track
             drawArc(
                 color = Color(0xFF1A2A42),
                 startAngle = 160f,
@@ -74,7 +75,6 @@ fun SpeedGauge(
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
 
-            // Active gradient arc
             drawArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(StatusRed, StatusAmber, Color(0xFF4FC3F7), StatusGreen),
@@ -89,14 +89,13 @@ fun SpeedGauge(
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
 
-            // Scale labels along arc
             val textPaint = Paint().apply {
-                color = android.graphics.Color.argb(200, 180, 200, 225)
-                textSize = 26f
+                color = android.graphics.Color.argb(210, 180, 205, 230)
+                textSize = 25f
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = true
             }
-            val labelR = arcSize / 2f + stroke * 1.15f
+            val labelR = arcSize / 2f + stroke * 1.18f
             val tickPositions = listOf(
                 0f to "0",
                 0.2f to "200M",
@@ -112,15 +111,14 @@ fun SpeedGauge(
                 drawContext.canvas.nativeCanvas.drawText(label, lx, ly, textPaint)
             }
 
-            // Rim pointer
             val pRad = (160.0 + 220.0 * animatedFraction) * PI / 180.0
-            val pOut = arcSize / 2f + stroke * 0.45f
-            val pIn = arcSize / 2f - stroke * 0.78f
+            val pOut = arcSize / 2f + stroke * 0.48f
+            val pIn = arcSize / 2f - stroke * 0.80f
             drawLine(
                 color = Color.White,
                 start = Offset(cx + (cos(pRad) * pIn).toFloat(), cy + (sin(pRad) * pIn).toFloat()),
                 end = Offset(cx + (cos(pRad) * pOut).toFloat(), cy + (sin(pRad) * pOut).toFloat()),
-                strokeWidth = 3.5.dp.toPx(),
+                strokeWidth = 3.6.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }

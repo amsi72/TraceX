@@ -15,7 +15,7 @@ android {
         applicationId = "com.tracex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
+        versionCode = 12
         versionName = "1.2"
 
         vectorDrawables {
@@ -35,6 +35,17 @@ android {
                 enableV2Signing = true
             }
         }
+        create("fallbackFixed") {
+            val fixedFile = file("tracex-fallback-debug.keystore")
+            if (fixedFile.exists()) {
+                storeFile = fixedFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -46,10 +57,11 @@ android {
                 "proguard-rules.pro"
             )
             val releaseSigning = signingConfigs.getByName("release")
-            signingConfig = if (releaseSigning.storeFile != null) {
-                releaseSigning
-            } else {
-                signingConfigs.getByName("debug")
+            val fixedSigning = signingConfigs.getByName("fallbackFixed")
+            signingConfig = when {
+                releaseSigning.storeFile != null -> releaseSigning
+                fixedSigning.storeFile != null -> fixedSigning
+                else -> signingConfigs.getByName("debug")
             }
         }
         debug {

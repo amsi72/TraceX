@@ -2,6 +2,9 @@ name: Build & Release TraceX
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - '[0-9]+.[0-9]+'
   workflow_dispatch:
@@ -34,9 +37,9 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > release.jks
             echo "KEYSTORE_PATH=$(pwd)/release.jks" >> "$GITHUB_ENV"
-            echo "Signing mode: persistent release keystore"
+            echo "Signing mode: persistent release keystore (KEYSTORE_BASE64)"
           else
-            echo "Signing mode: temporary debug fallback (configure KEYSTORE_BASE64 for persistent updates)"
+            echo "Signing mode: persistent fixed fallback keystore (app/tracex-fallback-debug.keystore)"
           fi
 
       - name: Build Release APK
@@ -48,19 +51,23 @@ jobs:
 
       - name: Rename and Verify Signed APK
         run: |
-          TAG="${GITHUB_REF_NAME:-1.0}"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            APK_NAME="TraceX-${GITHUB_REF_NAME}.apk"
+          else
+            APK_NAME="TraceX-build-${GITHUB_RUN_NUMBER}.apk"
+          fi
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ]; then
             echo "Release APK not found!"
             exit 1
           fi
-          cp "$APK_PATH" "TraceX-${TAG}.apk"
+          cp "$APK_PATH" "$APK_NAME"
           APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name "apksigner" | sort -V | tail -n 1)
           if [ -z "$APKSIGNER" ]; then
             echo "apksigner not found in Android SDK build-tools!"
             exit 1
           fi
-          "$APKSIGNER" verify --verbose "TraceX-${TAG}.apk"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_NAME"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

@@ -229,9 +229,15 @@ object ToolsEngine {
         host: String,
         startPort: Int,
         endPort: Int,
-        timeoutMs: Int = 350,
-        onProgress: (Int, Int) -> Unit = { _, _ -> }
+        timeoutMs: Int = 380,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        onPortFound: (Int) -> Unit = {}
     ): List<Int> = withContext(Dispatchers.IO) {
+        val cleanHost = host.trim()
+        if (cleanHost.isBlank()) return@withContext emptyList()
+        val resolvedAddr = runCatching { InetAddress.getByName(cleanHost) }.getOrNull()
+            ?: return@withContext emptyList()
+
         val s = startPort.coerceIn(1, 65535)
         val e = endPort.coerceIn(s, 65535)
         val ports = (s..e).toList()
@@ -246,20 +252,55 @@ object ToolsEngine {
                     sem.withPermit {
                         val isOpen = runCatching {
                             Socket().use { sock ->
-                                sock.connect(InetSocketAddress(host.trim(), port), timeoutMs)
+                                sock.connect(InetSocketAddress(resolvedAddr, port), timeoutMs)
                                 true
                             }
                         }.getOrDefault(false)
                         synchronized(open) {
                             done++
                             onProgress(done, total)
-                            if (isOpen) open.add(port)
+                            if (isOpen) {
+                                open.add(port)
+                                onPortFound(port)
+                            }
                         }
                     }
                 }
             }.awaitAll()
         }
         open.sorted()
+    }
+
+    fun portServiceName(port: Int): String = when (port) {
+        21 -> "FTP"
+        22 -> "SSH"
+        23 -> "Telnet"
+        25 -> "SMTP"
+        53 -> "DNS"
+        67, 68 -> "DHCP"
+        80 -> "HTTP"
+        110 -> "POP3"
+        123 -> "NTP"
+        135 -> "RPC"
+        139 -> "NetBIOS"
+        143 -> "IMAP"
+        161 -> "SNMP"
+        443 -> "HTTPS"
+        445 -> "SMB"
+        554 -> "RTSP"
+        631 -> "IPP / Impressora"
+        993 -> "IMAPS"
+        995 -> "POP3S"
+        1883 -> "MQTT"
+        3306 -> "MySQL"
+        3389 -> "RDP"
+        5000 -> "UPnP / HTTP"
+        5353 -> "mDNS"
+        5432 -> "PostgreSQL"
+        8080 -> "HTTP-Alt"
+        8443 -> "HTTPS-Alt"
+        9100 -> "RAW Print"
+        else -> "TCP"
     }
 
     fun calculateSubnet(ip: String, prefix: Int): SubnetCalcResult? {

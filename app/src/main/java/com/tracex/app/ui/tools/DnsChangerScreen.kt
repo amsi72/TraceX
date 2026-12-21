@@ -1,5 +1,8 @@
 package com.tracex.app.ui.tools
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
@@ -91,6 +94,7 @@ fun DnsChangerScreen(onBack: () -> Unit) {
                     onValueChange = { primaryDns = it },
                     label = { Text("DNS Primário") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -98,6 +102,7 @@ fun DnsChangerScreen(onBack: () -> Unit) {
                     onValueChange = { secondaryDns = it },
                     label = { Text("DNS Secundário") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     modifier = Modifier.weight(1f)
                 )
             }
