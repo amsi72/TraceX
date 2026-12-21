@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TraceX</string>
+
+    <!-- Navigation & Menu -->
+    <string name="nav_home">Inicio</string>
+    <string name="nav_favorites">Favoritos</string>
+    <string name="nav_tools">Herramientas</string>
+    <string name="nav_system">Sistema</string>
+    <string name="menu_language">Cambiar idioma</string>
+    <string name="menu_support">Apoyar el proyecto</string>
+    <string name="menu_settings">Configuración</string>
+    <string name="menu_about">Acerca de</string>
+    <string name="action_close">Cerrar</string>
+    <string name="action_back">Volver</string>
+    <string name="action_search">Buscar</string>
+    <string name="search_hint">Buscar herramientas, hosts o funciones…</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_open">Abrir</string>
+
+    <!-- Language Dialog -->
+    <string name="language_title">Cambiar idioma</string>
+    <string name="language_pt">Português (Brasil)</string>
+    <string name="language_en">English</string>
+    <string name="language_es">Español</string>
+
+    <!-- Home Status & Categories -->
+    <string name="status_online">EN LÍNEA</string>
+    <string name="status_offline">SIN CONEXIÓN</string>
+    <string name="status_connected">Conectado</string>
+    <string name="status_disconnected">Sin conexión</string>
+    <string name="status_wifi">Wi-Fi</string>
+    <string name="status_mobile">Datos móviles</string>
+    <string name="status_local_ip">IP Local</string>
+    <string name="status_gateway">Puerta de enlace</string>
+    <string name="status_signal">Señal</string>
+    <string name="status_latency">Latencia rápida</string>
+    <string name="quick_tests_title">Pruebas rápidas</string>
+    <string name="cat_network">Diagnóstico de Red y Wi-Fi</string>
+    <string name="cat_tools">Herramientas de Red y DNS</string>
+    <string name="cat_speed">Velocidad y Estadísticas</string>
+    <string name="cat_remote">Acceso Remoto y Archivos</string>
+    <string name="cat_dev">Utilidades de Desarrollo</string>
+    <string name="cat_system">Sistema y Organización</string>
+
+    <!-- Module Tools -->
+    <string name="tool_network_details">Detalles de Red</string>
+    <string name="tool_network_details_sub">IP, Gateway, DHCP y SIM</string>
+    <string name="tool_wifi_analyzer">Analizador Wi-Fi</string>
+    <string name="tool_wifi_analyzer_sub">Wi-Fi 4/5/6/6E/7 y canales</string>
+    <string name="tool_lan_scanner">Escáner LAN</string>
+    <string name="tool_lan_scanner_sub">Dispositivos conectados</string>
+    <string name="tool_subnet_scanner">Escáner de Subred</string>
+    <string name="tool_subnet_scanner_sub">Escaneo CIDR</string>
+    <string name="tool_upnp">Descubrimiento UPnP</string>
+    <string name="tool_upnp_sub">Servicios SSDP</string>
+    <string name="tool_bonjour">Descubrimiento Bonjour</string>
+    <string name="tool_bonjour_sub">Servicios mDNS</string>
+    <string name="tool_router_config">Configurar Router</string>
+    <string name="tool_router_config_sub">Panel web del router</string>
+    <string name="tool_ip_lookup">IP Lookup</string>
+    <string name="tool_ip_lookup_sub">Geolocalización e ISP</string>
+    <string name="tool_mac_lookup">Consulta MAC / OUI</string>
+    <string name="tool_mac_lookup_sub">Fabricante del dispositivo</string>
+    <string name="tool_host_converter">Conversor IP y Host</string>
+    <string name="tool_host_converter_sub">Hostname e IP inversa</string>
+
+    <string name="tool_ping">Ping</string>
+    <string name="tool_ping_sub">ICMP, TCP, HTTP y HTTPS</string>
+    <string name="tool_visual_ping">Visual Ping</string>
+    <string name="tool_visual_ping_sub">Gráfico de latencia</string>
+    <string name="tool_traceroute">Traceroute</string>
+    <string name="tool_traceroute_sub">Ruta y mapa de saltos</string>
+    <string name="tool_dns_lookup">DNS Lookup</string>
+    <string name="tool_dns_lookup_sub">A, AAAA, MX, TXT, NS, SOA</string>
+    <string name="tool_dns_audit">DNS Audit</string>
+    <string name="tool_dns_audit_sub">Auditoría de dominio</string>
+    <string name="tool_dmarc">DMARC Lookup</string>
+    <string name="tool_dmarc_sub">Validación DMARC</string>
+    <string name="tool_dns_propagation">Propagación DNS</string>
+    <string name="tool_dns_propagation_sub">Servidores globales</string>
+    <string name="tool_dns_changer">DNS Changer</string>
+    <string name="tool_dns_changer_sub">VPN local y benchmark</string>
+    <string name="tool_web_crawler">Web Crawler</string>
+    <string name="tool_web_crawler_sub">Enlaces y páginas de URL</string>
+    <string name="tool_whois">Whois</string>
+    <string name="tool_whois_sub">Dominio y registro IP</string>
+    <string name="tool_port_scanner">Escáner de Puertos</string>
+    <string name="tool_port_scanner_sub">Puertos TCP abiertos</string>
+    <string name="tool_ip_calc">Calculadora IP</string>
+    <string name="tool_ip_calc_sub">Subredes CIDR</string>
+
+    <string name="tool_speed_test">Prueba de Velocidad</string>
+    <string name="tool_speed_test_sub">Ping, descarga y subida</string>
+    <string name="tool_iperf3">IPerf3</string>
+    <string name="tool_iperf3_sub">Rendimiento TCP y UDP</string>
+    <string name="tool_net_stats">Estadísticas de Red</string>
+    <string name="tool_net_stats_sub">Consumo por aplicación</string>
+
+    <string name="tool_wol">Wake-on-LAN</string>
+    <string name="tool_wol_sub">Encender PC remoto</string>
+    <string name="tool_ssh">Cliente SSH</string>
+    <string name="tool_ssh_sub">Terminal segura</string>
+    <string name="tool_telnet">Cliente Telnet</string>
+    <string name="tool_telnet_sub">Terminal remota</string>
+    <string name="tool_ftp_client">Cliente FTP / FTPS</string>
+    <string name="tool_ftp_client_sub">Archivos remotos</string>
+    <string name="tool_ftp_server">Servidor FTP</string>
+    <string name="tool_ftp_server_sub">Compartir en red</string>
+
+    <string name="tool_url_codec">URL Encode / Decode</string>
+    <string name="tool_url_codec_sub">Codificar URLs</string>
+    <string name="tool_base64">Base64</string>
+    <string name="tool_base64_sub">Texto y URL-safe</string>
+    <string name="tool_hex">Hexadecimal</string>
+    <string name="tool_hex_sub">Texto y Hex</string>
+    <string name="tool_hash">Generador de Hash</string>
+    <string name="tool_hash_sub">MD5, SHA-1, SHA-256/512</string>
+    <string name="tool_uuid">Generador de UUID</string>
+    <string name="tool_uuid_sub">UUID v4 en lote</string>
+    <string name="tool_password">Generador de Contraseñas</string>
+    <string name="tool_password_sub">Contraseñas seguras</string>
+
+    <string name="tool_favorites">Favoritos</string>
+    <string name="tool_favorites_sub">Hosts guardados</string>
+    <string name="tool_shortcuts">Atajos</string>
+    <string name="tool_shortcuts_sub">Pantalla de inicio</string>
+    <string name="tool_backup">Copia y Restauración</string>
+    <string name="tool_backup_sub">Exportar e importar JSON</string>
+    <string name="tool_docs">Documentación</string>
+    <string name="tool_docs_sub">Guías de uso</string>
+    <string name="tool_licenses">Licencias</string>
+    <string name="tool_licenses_sub">Código abierto</string>
+
+    <!-- Support Screen -->
+    <string name="support_title">Apoyar a TraceX</string>
+    <string name="support_card_title">Apoya a TraceX</string>
+    <string name="support_description">Esta aplicación es gratuita y sin anuncios. Si te resulta útil en tu día a día, puedes apoyar su desarrollo continuo con una contribución voluntaria.</string>
+    <string name="support_card_subtitle">Si TraceX te ayuda en tu día a día, apoya el proyecto mediante Pix o Mercado Pago.</string>
+    <string name="support_pix_title">Pix (Transferencia)</string>
+    <string name="support_pix_label">Clave Pix (Aleatoria):</string>
+    <string name="support_pix_type">Clave aleatoria</string>
+    <string name="support_pix_copy">Copiar clave Pix</string>
+    <string name="support_pix_copied">Clave Pix copiada</string>
+    <string name="support_mp_title">Mercado Pago</string>
+    <string name="support_mp_subtitle">Contribución rápida desde el navegador</string>
+    <string name="support_mp_desc">Contribuye de forma rápida mediante enlace de pago (Pix, tarjeta o saldo).</string>
+    <string name="support_mp_button">Abrir Mercado Pago</string>
+    <string name="support_footer">¡Gracias por ayudar a mantener TraceX gratuito y sin anuncios!</string>
+    <string name="support_browser_error">No se pudo abrir el navegador.</string>
+
+    <!-- About Screen -->
+    <string name="about_title">Acerca de</string>
+    <string name="about_version_format">Versión v%1$s (%2$d)</string>
+    <string name="about_github">GitHub</string>
+    <string name="about_feedback">Enviar sugerencia o error</string>
+    <string name="about_privacy">Política de privacidad</string>
+    <string name="about_auto_check">Verificación automática</string>
+    <string name="about_check_update">Buscar actualización</string>
+    <string name="about_checking_update">Buscando actualizaciones…</string>
+    <string name="about_up_to_date">Ya tienes la versión más reciente.</string>
+    <string name="about_update_available">¡Nueva versión %1$s disponible!</string>
+    <string name="about_update_download">Descargar e instalar</string>
+    <string name="about_update_downloading">Descargando actualización…</string>
+    <string name="about_update_error">Error al buscar actualizaciones.</string>
+    <string name="about_changelog_title">Historial de Versiones</string>
+    <string name="about_changelog">v1.0 (1) - Lanzamiento Fase 1: arquitectura base en Jetpack Compose, tema azul Oscuro/Claro, soporte para Portugués, Inglés y Español, base de datos Room, Copia/Restauración JSON, pantalla Apoyar el proyecto (Pix y Mercado Pago), pantalla Acerca de y actualizador interno vía GitHub Releases.</string>
+    <string name="about_made_with">Hecho con ❤️ para la comunidad por</string>
+    <string name="about_developer">AMSI72</string>
+    <string name="about_copyright">© 2026 Amsi72.</string>
+    <string name="about_rights">Todos los derechos reservados.</string>
+
+    <!-- System Screens -->
+    <string name="settings_theme_title">Tema de la aplicación</string>
+    <string name="settings_theme_dark">Oscuro (Predeterminado)</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_system">Seguir sistema</string>
+    <string name="settings_ping_count">Paquetes predeterminados de Ping</string>
+    <string name="settings_timeout_ms">Tiempo de espera (ms)</string>
+    <string name="favorites_empty">Aún no hay hosts favoritos guardados.</string>
+    <string name="favorites_add">Agregar favorito</string>
+    <string name="favorites_label_hint">Nombre (ej.: Router)</string>
+    <string name="favorites_host_hint">Host o IP (ej.: 192.168.1.1)</string>
+    <string name="favorites_port_hint">Puerto (opcional)</string>
+    <string name="backup_export">Exportar copia (JSON)</string>
+    <string name="backup_import">Importar copia (JSON)</string>
+    <string name="backup_desc">Exporta tus hosts favoritos, historial de dispositivos LAN y pruebas de velocidad a un archivo JSON local o restaura una copia existente.</string>
+    <string name="backup_export_ok">Copia exportada correctamente.</string>
+    <string name="backup_import_ok">Copia restaurada correctamente.</string>
+    <string name="backup_error">Error al procesar el archivo de copia.</string>
+    <string name="shortcuts_desc">Fija atajos rápidos en la pantalla de inicio de Android para abrir directamente tus herramientas favoritas.</string>
+    <string name="shortcuts_pin">Fijar en pantalla de inicio</string>
+    <string name="shortcuts_pinned">Atajo solicitado al lanzador.</string>
+    <string name="shortcuts_unsupported">Tu lanzador no admite atajos fijados.</string>
+    <string name="docs_intro">TraceX reúne diagnóstico de red local, análisis Wi-Fi 4/5/6/6E/7, herramientas DNS, pruebas de velocidad, acceso remoto y utilidades de desarrollo en una sola aplicación gratuita y sin anuncios.</string>
+    <string name="phase_pending_title">Módulo en implementación</string>
+    <string name="phase_pending_desc">Esta herramienta forma parte de la %1$s del plan oficial de TraceX y se activará en el próximo paquete incremental.</string>
+</resources>
