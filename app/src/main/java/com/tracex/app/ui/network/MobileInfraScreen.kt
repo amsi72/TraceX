@@ -3,17 +3,19 @@ package com.tracex.app.ui.network
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.telephony.CellIdentityNr
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
 import android.telephony.CellInfoWcdma
-import android.telephony.CellIdentityNr
 import android.telephony.CellSignalStrengthNr
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -68,6 +72,7 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -75,7 +80,8 @@ private data class NearbyTower(
     val lat: Double,
     val lon: Double,
     val name: String,
-    val operatorName: String
+    val operatorName: String,
+    val distanceMeters: Float
 )
 
 private data class DetectedCellItem(
@@ -86,6 +92,10 @@ private data class DetectedCellItem(
     val tac: String,
     val dbm: Int
 )
+
+private fun formatDistance(meters: Float): String {
+    return if (meters >= 1000f) String.format("%.2f km", meters / 1000f) else "${meters.toInt()} m"
+}
 
 @SuppressLint("MissingPermission")
 private fun readLastKnownGeoPoint(context: Context): GeoPoint {
@@ -145,9 +155,9 @@ private fun readAllDetectedCells(context: Context): List<DetectedCellItem> {
     }.sortedWith(compareByDescending<DetectedCellItem> { it.registered }.thenByDescending { it.dbm }).take(8)
 }
 
-private suspend fun fetchNearbyTelecomTowers(center: GeoPoint): List<NearbyTower> = withContext(Dispatchers.IO) {
+private suspend fun fetchNearbyTelecomTowers(center: GeoPoint, radiusMeters: Int = 3500): List<NearbyTower> = withContext(Dispatchers.IO) {
     runCatching {
-        val q = """[out:json][timeout:10];(node["man_made"="mast"](around:3500,${center.latitude},${center.longitude});node["man_made"="tower"]["tower:type"="communication"](around:3500,${center.latitude},${center.longitude});node["telecom"="antenna"](around:3500,${center.latitude},${center.longitude}););out body 25;"""
+        val q = """[out:json][timeout:10];(node["man_made"="mast"](around:$radiusMeters,${center.latitude},${center.longitude});node["man_made"="tower"]["tower:type"="communication"](around:$radiusMeters,${center.latitude},${center.longitude});node["telecom"="antenna"](around:$radiusMeters,${center.latitude},${center.longitude}););out body 30;"""
         val url = "https://overpass-api.de/api/interpreter?data=" + URLEncoder.encode(q, "UTF-8")
         val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
         client.newCall(Request.Builder().url(url).header("User-Agent", "TraceX/1.2").build()).execute().use { resp ->
@@ -155,17 +165,19 @@ private suspend fun fetchNearbyTelecomTowers(center: GeoPoint): List<NearbyTower
             val body = resp.body?.string().orEmpty()
             val arr = JSONObject(body).optJSONArray("elements") ?: return@withContext emptyList()
             val list = mutableListOf<NearbyTower>()
+            val distBuf = FloatArray(1)
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val lat = obj.optDouble("lat", Double.NaN)
                 val lon = obj.optDouble("lon", Double.NaN)
                 if (lat.isNaN() || lon.isNaN()) continue
+                Location.distanceBetween(center.latitude, center.longitude, lat, lon, distBuf)
                 val tags = obj.optJSONObject("tags")
                 val op = tags?.optString("operator").orEmpty().ifBlank { tags?.optString("network").orEmpty() }
                 val name = tags?.optString("name").orEmpty().ifBlank { "Torre / Antena Celular" }
-                list.add(NearbyTower(lat, lon, name, op.ifBlank { "Telecom" }))
+                list.add(NearbyTower(lat, lon, name, op.ifBlank { "Telecom" }, distBuf[0]))
             }
-            list
+            list.sortedBy { it.distanceMeters }
         }
     }.getOrDefault(emptyList())
 }
@@ -178,6 +190,7 @@ fun MobileInfraScreen(onBack: () -> Unit) {
     var cells by remember { mutableStateOf<List<DetectedCellItem>>(emptyList()) }
     var towers by remember { mutableStateOf<List<NearbyTower>>(emptyList()) }
     var loadingTowers by remember { mutableStateOf(false) }
+    var panelExpanded by remember { mutableStateOf(true) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     val userPoint = remember { readLastKnownGeoPoint(context) }
 
@@ -186,7 +199,7 @@ fun MobileInfraScreen(onBack: () -> Unit) {
             loadingTowers = true
             details = NetworkInfoEngine.loadDetails(context)
             cells = readAllDetectedCells(context)
-            towers = fetchNearbyTelecomTowers(userPoint)
+            towers = fetchNearbyTelecomTowers(userPoint, 3500)
             loadingTowers = false
         }
     }
@@ -196,6 +209,17 @@ fun MobileInfraScreen(onBack: () -> Unit) {
     LaunchedEffect(towers, mapViewRef) {
         val mv = mapViewRef ?: return@LaunchedEffect
         mv.overlays.clear()
+
+        // Radius circle (3.5 km) around current GPS location
+        val radiusCircle = Polygon(mv).apply {
+            points = Polygon.pointsAsCircle(userPoint, 3500.0)
+            fillPaint.color = android.graphics.Color.argb(30, 79, 195, 247)
+            outlinePaint.color = android.graphics.Color.argb(180, 79, 195, 247)
+            outlinePaint.strokeWidth = 3f
+            title = "Raio de busca: 3,5 km"
+        }
+        mv.overlays.add(radiusCircle)
+
         mv.overlays.add(
             Marker(mv).apply {
                 position = userPoint
@@ -208,8 +232,8 @@ fun MobileInfraScreen(onBack: () -> Unit) {
             mv.overlays.add(
                 Marker(mv).apply {
                     position = GeoPoint(t.lat, t.lon)
-                    title = t.name
-                    snippet = "Operadora/Rede: ${t.operatorName}"
+                    title = "${t.name} (${formatDistance(t.distanceMeters)})"
+                    snippet = "Operadora/Rede: ${t.operatorName} • Distância: ${formatDistance(t.distanceMeters)}"
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                 }
             )
@@ -226,7 +250,7 @@ fun MobileInfraScreen(onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = {
                         mapViewRef?.controller?.animateTo(userPoint)
-                        mapViewRef?.controller?.setZoom(14.5)
+                        mapViewRef?.controller?.setZoom(14.0)
                     }) { Icon(Icons.Default.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                     IconButton(onClick = { refreshAll() }) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -243,13 +267,14 @@ fun MobileInfraScreen(onBack: () -> Unit) {
                     MapView(ctx).apply {
                         setTileSource(TileSourceFactory.MAPNIK)
                         setMultiTouchControls(true)
-                        controller.setZoom(14.0)
+                        controller.setZoom(13.5)
                         controller.setCenter(userPoint)
                         mapViewRef = this
                     }
                 }
             )
 
+            // Collapsible bottom info card for fullscreen map viewing
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -259,66 +284,84 @@ fun MobileInfraScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
             ) {
-                Column(
-                    modifier = Modifier
-                        .padding(12.dp)
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            text = if (loadingTowers) "Buscando torres próximas…" else "Torres no mapa (3,5 km): ${towers.size}",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Células: ${cells.size}",
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = StatusGreen
-                        )
-                    }
-
-                    val sims = details?.simCards.orEmpty()
-                    sims.forEach { sim ->
-                        Text(
-                            text = "SIM ${sim.slotIndex} • ${sim.carrierName} (${sim.networkType}) • ${sim.dbm ?: "--"} dBm • CI ${sim.cellId} • PCI ${sim.pci}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = StatusGreen
-                        )
-                    }
-
-                    if (cells.isNotEmpty()) {
-                        cells.take(4).forEach { c ->
-                            val tag = if (c.registered) "Ativa" else "Vizinha"
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { panelExpanded = !panelExpanded },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "[$tag] ${c.tech} • ${c.dbm} dBm • CI: ${c.cellId} • PCI: ${c.pci} • TAC: ${c.tac}",
-                                fontFamily = FontFamily.Monospace,
+                                text = if (loadingTowers) "Buscando torres próximas…" else "Torres no mapa (raio 3,5 km): ${towers.size}",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val nearest = towers.firstOrNull()
+                            Text(
+                                text = if (nearest != null) "Mais próxima: ${formatDistance(nearest.distanceMeters)} • Células: ${cells.size}" else "Células detectadas: ${cells.size}",
                                 fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = StatusGreen
                             )
                         }
+                        Icon(
+                            imageVector = if (panelExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://rmf.anatel.gov.br/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("RMF Anatel") }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.opencellid.org/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("OpenCelliD") }
+                    if (panelExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            details?.simCards.orEmpty().forEach { sim ->
+                                Text(
+                                    text = "SIM ${sim.slotIndex} • ${sim.carrierName} (${sim.networkType}) • ${sim.dbm ?: "--"} dBm • CI ${sim.cellId} • PCI ${sim.pci}",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = StatusGreen
+                                )
+                            }
+                            towers.take(5).forEach { t ->
+                                Text(
+                                    text = "• ${t.name} (${t.operatorName}) — ${formatDistance(t.distanceMeters)}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            cells.take(4).forEach { c ->
+                                val tag = if (c.registered) "Ativa" else "Vizinha"
+                                Text(
+                                    text = "[$tag] ${c.tech} • ${c.dbm} dBm • CI: ${c.cellId} • PCI: ${c.pci} • TAC: ${c.tac}",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://rmf.anatel.gov.br/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("RMF Anatel") }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.opencellid.org/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("OpenCelliD") }
+                            }
+                        }
                     }
                 }
             }

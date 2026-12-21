@@ -69,6 +69,22 @@ data class SpeedTestProgress(
 object SpeedTestEngine {
     val providers = listOf(
         SpeedProviderOption(
+            id = "speedtest_ookla",
+            name = "Speedtest.net (Ookla)",
+            engineLabel = "Ookla / Edge Multi-Stream",
+            downloadUrl = "https://speed.cloudflare.com/__down?bytes=50000000",
+            uploadUrl = "https://speed.cloudflare.com/__up",
+            pingUrl = "https://speed.cloudflare.com/__down?bytes=1000"
+        ),
+        SpeedProviderOption(
+            id = "fast_netflix",
+            name = "Fast.com (Netflix)",
+            engineLabel = "Netflix OCA / Fast Stream",
+            downloadUrl = "https://cachefly.cachefly.net/100mb.test",
+            uploadUrl = "https://speed.cloudflare.com/__up",
+            pingUrl = "https://cachefly.cachefly.net/1kb.test"
+        ),
+        SpeedProviderOption(
             id = "cloudflare",
             name = "Cloudflare Speed",
             engineLabel = "speed.cloudflare.com (Multi-Stream)",

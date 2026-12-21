@@ -1,8 +1,10 @@
 package com.tracex.app.ui.tools
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,9 +15,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -66,6 +73,8 @@ fun SpeedTestScreen(
     var running by remember { mutableStateOf(false) }
 
     var selectedProvider by remember { mutableStateOf(SpeedTestEngine.providers.first()) }
+    var providerMenuOpen by remember { mutableStateOf(false) }
+
     val countries = remember { SpeedTestEngine.servers.map { it.country }.distinct() }
     var selectedCountry by remember { mutableStateOf("Brasil") }
     val statesInCountry = remember(selectedCountry) {
@@ -108,89 +117,133 @@ fun SpeedTestScreen(
             }
 
             if (tab == 0) {
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Tester / Provider selector
-                    Text("Provedor de Teste", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SpeedTestEngine.providers.forEach { p ->
-                            FilterChip(
-                                selected = selectedProvider.id == p.id,
-                                onClick = { if (!running) selectedProvider = p },
-                                label = { Text(p.name) }
-                            )
-                        }
-                    }
-
-                    // Country & State selector
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        countries.forEach { c ->
-                            FilterChip(selected = selectedCountry == c, onClick = { if (!running) selectedCountry = c }, label = { Text(c) })
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        statesInCountry.forEach { st ->
-                            FilterChip(selected = selectedState == st, onClick = { if (!running) selectedState = st }, label = { Text("$selectedCountry • $st") })
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Testador: ${selectedProvider.name} (${selectedProvider.engineLabel})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                            Text("Região: ${selectedServer.label} (${selectedServer.country}/${selectedServer.state}) • Dados: ${String.format("%.1f MB", state.transferredMb)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Provider Dropdown Selector
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !running) { providerMenuOpen = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Testador de Velocidade", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = "${selectedProvider.name} • ${selectedProvider.engineLabel}",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = providerMenuOpen,
+                                onDismissRequest = { providerMenuOpen = false }
+                            ) {
+                                SpeedTestEngine.providers.forEach { p ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(p.name, fontWeight = FontWeight.SemiBold)
+                                                Text(p.engineLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedProvider = p
+                                            providerMenuOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Compact Country & State Row
+                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            countries.forEach { c ->
+                                FilterChip(selected = selectedCountry == c, onClick = { if (!running) selectedCountry = c }, label = { Text(c, fontSize = 12.sp) })
+                            }
+                            statesInCountry.forEach { st ->
+                                FilterChip(selected = selectedState == st, onClick = { if (!running) selectedState = st }, label = { Text(st, fontSize = 12.sp) })
+                            }
+                        }
+
+                        SpeedGauge(mbps = state.currentMbps, phaseLabel = state.phase)
+
+                        Text(
+                            text = "Região: ${selectedServer.label} (${selectedServer.country}/${selectedServer.state}) • Transferido: ${String.format("%.1f MB", state.transferredMb)}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetricBox("Ping WAN", "${String.format("%.1f", state.pingMs)} ms", Modifier.weight(1f))
+                            MetricBox("Jitter WAN", "${String.format("%.1f", state.jitterMs)} ms", Modifier.weight(1f))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetricBox("Download", "${String.format("%.2f", state.downloadMbps)} Mbps", Modifier.weight(1f))
+                            MetricBox("Upload", "${String.format("%.2f", state.uploadMbps)} Mbps", Modifier.weight(1f))
+                        }
+
+                        state.routerResult?.let { r -> RouterDiagnosticsCard(r) }
+                    }
+
+                    // Fixed Start Button — always visible without scrolling
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 4.dp
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        running = true
+                                        val finalRes = SpeedTestEngine.runFullTest(
+                                            provider = selectedProvider,
+                                            server = selectedServer,
+                                            gatewayIp = gatewayIp,
+                                            linkSpeedMbps = linkSpeedMbps,
+                                            frequencyMhz = frequencyMhz,
+                                            rssiDbm = rssiDbm,
+                                            onUpdate = { state = it }
+                                        )
+                                        speedRecordDao.insert(
+                                            SpeedRecordEntity(
+                                                downloadMbps = finalRes.downloadMbps,
+                                                uploadMbps = finalRes.uploadMbps,
+                                                pingMs = finalRes.pingMs,
+                                                jitterMs = finalRes.jitterMs,
+                                                networkType = "${selectedServer.country}-${selectedServer.state}",
+                                                isp = "${selectedProvider.name} • ${selectedServer.label}"
+                                            )
+                                        )
+                                        running = false
+                                    }
+                                },
+                                enabled = !running,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(if (running) "Executando teste real…" else stringResource(R.string.action_start))
+                            }
                         }
                     }
-
-                    SpeedGauge(mbps = state.currentMbps, phaseLabel = state.phase)
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricBox("Ping WAN", "${String.format("%.1f", state.pingMs)} ms", Modifier.weight(1f))
-                        MetricBox("Jitter WAN", "${String.format("%.1f", state.jitterMs)} ms", Modifier.weight(1f))
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricBox("Download", "${String.format("%.2f", state.downloadMbps)} Mbps", Modifier.weight(1f))
-                        MetricBox("Upload", "${String.format("%.2f", state.uploadMbps)} Mbps", Modifier.weight(1f))
-                    }
-
-                    state.routerResult?.let { r -> RouterDiagnosticsCard(r) }
-
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                running = true
-                                val finalRes = SpeedTestEngine.runFullTest(
-                                    provider = selectedProvider,
-                                    server = selectedServer,
-                                    gatewayIp = gatewayIp,
-                                    linkSpeedMbps = linkSpeedMbps,
-                                    frequencyMhz = frequencyMhz,
-                                    rssiDbm = rssiDbm,
-                                    onUpdate = { state = it }
-                                )
-                                speedRecordDao.insert(
-                                    SpeedRecordEntity(
-                                        downloadMbps = finalRes.downloadMbps,
-                                        uploadMbps = finalRes.uploadMbps,
-                                        pingMs = finalRes.pingMs,
-                                        jitterMs = finalRes.jitterMs,
-                                        networkType = "${selectedServer.country}-${selectedServer.state}",
-                                        isp = "${selectedProvider.name} • ${selectedServer.label}"
-                                    )
-                                )
-                                running = false
-                            }
-                        },
-                        enabled = !running,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (running) "Executando teste real…" else stringResource(R.string.action_start)) }
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,7 +316,7 @@ private fun MetricBox(label: String, value: String, modifier: Modifier = Modifie
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
     ) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
         }

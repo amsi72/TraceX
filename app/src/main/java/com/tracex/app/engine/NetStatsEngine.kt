@@ -81,14 +81,25 @@ object NetStatsEngine {
     suspend fun queryLast30Days(
         context: Context,
         wifi: Boolean
+    ): List<AppNetworkUsage> {
+        val end = System.currentTimeMillis()
+        val start = end - (30L * 24L * 60L * 60L * 1000L)
+        return queryRange(context, wifi, start, end)
+    }
+
+    suspend fun queryRange(
+        context: Context,
+        wifi: Boolean,
+        startMs: Long,
+        endMs: Long
     ): List<AppNetworkUsage> = withContext(Dispatchers.IO) {
         if (!hasUsageAccess(context)) return@withContext emptyList()
         val nsm = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
             ?: return@withContext emptyList()
         val pm = context.packageManager
 
-        val end = System.currentTimeMillis()
-        val start = end - (30L * 24L * 60L * 60L * 1000L)
+        val end = endMs.coerceAtLeast(startMs + 60_000L)
+        val start = startMs
         @Suppress("DEPRECATION")
         val type = if (wifi) ConnectivityManager.TYPE_WIFI else ConnectivityManager.TYPE_MOBILE
 

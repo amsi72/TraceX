@@ -74,6 +74,7 @@ import com.tracex.app.engine.WifiMonitorService
 import com.tracex.app.engine.WifiStabilityResult
 import com.tracex.app.ui.components.SignalGauge
 import com.tracex.app.ui.components.TraceXStandardTopBar
+import com.tracex.app.ui.components.CONNECTED_WIFI_COLOR
 import com.tracex.app.ui.components.WifiChannelRadarChart
 import com.tracex.app.ui.components.WifiTemporalSignalChart
 import com.tracex.app.ui.theme.StatusAmber

@@ -131,6 +131,13 @@ data class ToolEntry(
     val categoryIndex: Int
 )
 
+private object HomeUiMemory {
+    var selectedDrawerCategory: Int? = null
+    val expandedDrawerCategories: MutableMap<Int, Boolean> = mutableMapOf(
+        0 to false, 1 to false, 2 to false, 3 to false, 4 to false, 5 to false
+    )
+}
+
 private val categoryAccents = listOf(
     Color(0xFF4FC3F7),
     Color(0xFF26A69A),
@@ -192,13 +199,13 @@ fun HomeScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var panelMode by remember { mutableIntStateOf(0) }
-    var selectedDrawerCategory by remember { mutableStateOf<Int?>(null) }
+    var selectedDrawerCategory by remember { mutableStateOf<Int?>(HomeUiMemory.selectedDrawerCategory) }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
 
-    val expandedDrawerCategories = remember { mutableStateMapOf(0 to true, 1 to false, 2 to false, 3 to false, 4 to false, 5 to false) }
+    val expandedDrawerCategories = remember { mutableStateMapOf<Int, Boolean>().apply { putAll(HomeUiMemory.expandedDrawerCategories) } }
 
     val allTools = remember {
         listOf(
@@ -283,6 +290,7 @@ fun HomeScreen(
                                     .fillMaxWidth()
                                     .clickable {
                                         selectedDrawerCategory = catIdx
+                                        HomeUiMemory.selectedDrawerCategory = catIdx
                                         selectedTab = 0
                                         scope.launch { drawerState.close() }
                                     }
@@ -299,7 +307,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = { expandedDrawerCategories[catIdx] = !isExpanded }) {
+                                IconButton(onClick = { val next = !isExpanded; expandedDrawerCategories[catIdx] = next; HomeUiMemory.expandedDrawerCategories[catIdx] = next }) {
                                     Icon(if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
                                 }
                             }
@@ -357,10 +365,10 @@ fun HomeScreen(
             },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.navigationBarsPadding()) {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0; selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.nav_home), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0; selectedDrawerCategory = null; HomeUiMemory.selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.nav_home), maxLines = 1) })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { onNavigate(Routes.FAVORITES) }, icon = { Icon(Icons.Default.Star, null) }, label = { Text(stringResource(R.string.nav_favorites), maxLines = 1) })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2; selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Build, null) }, label = { Text(stringResource(R.string.nav_tools), maxLines = 1) })
-                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3; selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.nav_system), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2; selectedDrawerCategory = null; HomeUiMemory.selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Build, null) }, label = { Text(stringResource(R.string.nav_tools), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3; selectedDrawerCategory = null; HomeUiMemory.selectedDrawerCategory = null }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.nav_system), maxLines = 1) })
                 }
             }
         ) { innerPadding ->
@@ -435,7 +443,7 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = categoryAccents[selectedDrawerCategory!!]
                             )
-                            TextButton(onClick = { selectedDrawerCategory = null }) {
+                            TextButton(onClick = { selectedDrawerCategory = null; HomeUiMemory.selectedDrawerCategory = null }) {
                                 Text("Voltar ao início")
                             }
                         }

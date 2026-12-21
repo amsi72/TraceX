@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tracex.app.R
 import com.tracex.app.data.db.LanDeviceDao
 import com.tracex.app.engine.LanHostResult
@@ -91,9 +92,24 @@ fun LanScanScreen(
                         enabled = !scanning,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (scanning) "Escaneando sub-rede…" else stringResource(R.string.action_scan)) }
+                    ) { Text(if (scanning) "Escaneando sub-rede (BSSID/NetBIOS/SNMP)…" else stringResource(R.string.action_scan)) }
 
                     if (scanning) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+
+                    if (foundHosts.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ) {
+                            Text(
+                                text = "MAC obtido via BSSID (roteador), NetBIOS (PCs/NAS), SNMP e ARP. Em dispositivos móveis/IoT sem NetBIOS/SNMP, o Android 11+ bloqueia a tabela ARP sem root.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(foundHosts, key = { it.ip }) { host ->
@@ -102,21 +118,21 @@ fun LanScanScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, if (hasRealMac) StatusGreen.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                                border = BorderStroke(1.dp, if (hasRealMac) StatusGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                             ) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(host.ip, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                        Text("${host.ip}  (${host.hostname})", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                         Text("${host.latencyMs} ms", color = MaterialTheme.colorScheme.primary)
                                     }
-                                    val macLine = if (host.vendor.isNotBlank()) "MAC: ${host.macAddress} • ${host.vendor}" else "MAC: ${host.macAddress}"
+                                    val sourceTag = if (host.macSource.isNotBlank()) " [${host.macSource}]" else ""
+                                    val macLine = if (host.vendor.isNotBlank()) "MAC: ${host.macAddress}$sourceTag • ${host.vendor}" else "MAC: ${host.macAddress}$sourceTag"
                                     Text(
                                         text = macLine,
                                         fontFamily = FontFamily.Monospace,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (hasRealMac) StatusGreen else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Text(host.hostname, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (host.openPorts.isNotEmpty()) {
                                         Text("Portas: ${host.openPorts.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
                                     }

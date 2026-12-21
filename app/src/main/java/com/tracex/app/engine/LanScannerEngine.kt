@@ -1,7 +1,5 @@
 package com.tracex.app.engine
 
-import android.content.Context
-import android.net.wifi.WifiManager
 import com.tracex.app.data.db.LanDeviceEntity
 import com.tracex.app.data.oui.OuiLookup
 import kotlinx.coroutines.Dispatchers
@@ -16,11 +14,13 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 
 data class LanHostResult(
     val ip: String,
     val macAddress: String,
+    val macSource: String,
     val hostname: String,
     val vendor: String,
     val latencyMs: Long,
@@ -28,7 +28,7 @@ data class LanHostResult(
 )
 
 object LanScannerEngine {
-    private val probePorts = listOf(80, 443, 22, 445, 8080)
+    private val probePorts = listOf(80, 443, 22, 445, 8080, 53, 554, 9100)
 
     suspend fun scanSubnet(
         cidrBaseIp: String,
@@ -66,65 +66,154 @@ object LanScannerEngine {
         }
 
         val arpMap = readArpAndNeighCache()
-        val validGwMac = gatewayBssid.uppercase().takeIf { it.length == 17 && it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00" }
+        val localMac = readLocalInterfaceMac(localIp)
+        val validGwMac = gatewayBssid.uppercase().takeIf { isValidMac(it) }
 
-        found.map { h ->
-            val nb = queryNetBiosInfo(h.ip)
-            val resolvedMac = when {
-                h.ip == gatewayIp && validGwMac != null -> validGwMac
-                !nb?.second.isNullOrBlank() -> nb!!.second
-                arpMap[h.ip] != null -> arpMap[h.ip]!!
-                h.ip == localIp -> "Este dispositivo"
-                else -> "Oculto pelo Android (sem ARP/NetBIOS)"
-            }
-            val resolvedName = when {
-                !nb?.first.isNullOrBlank() -> nb!!.first
-                h.ip == gatewayIp -> "Roteador / Gateway"
-                h.ip == localIp -> "Este dispositivo"
-                else -> h.hostname
-            }
-            val vendor = if (resolvedMac.length == 17 && resolvedMac.contains(":")) {
-                OuiLookup.lookupVendor(resolvedMac)
-            } else if (h.ip == localIp) {
-                "Android local"
-            } else {
-                ""
-            }
-            h.copy(macAddress = resolvedMac, hostname = resolvedName, vendor = vendor)
+        coroutineScope {
+            found.map { h ->
+                async(Dispatchers.IO) {
+                    val nb = queryNetBiosInfo(h.ip)
+                    val snmpMac = if (nb?.second.isNullOrBlank() && arpMap[h.ip] == null && h.ip != gatewayIp) {
+                        querySnmpMac(h.ip)
+                    } else null
+
+                    val (resolvedMac, source) = when {
+                        h.ip == gatewayIp && validGwMac != null -> validGwMac to "BSSID"
+                        !nb?.second.isNullOrBlank() && isValidMac(nb!!.second) -> nb.second to "NetBIOS"
+                        snmpMac != null && isValidMac(snmpMac) -> snmpMac to "SNMP"
+                        arpMap[h.ip] != null && isValidMac(arpMap[h.ip]!!) -> arpMap[h.ip]!! to "ARP"
+                        h.ip == localIp && localMac != null -> localMac to "Local"
+                        h.ip == localIp -> "Interface local" to "Android"
+                        else -> "Bloqueado pelo Android 11+" to "Política SO"
+                    }
+
+                    val resolvedName = when {
+                        !nb?.first.isNullOrBlank() -> nb!!.first
+                        h.ip == gatewayIp -> "Roteador / Gateway"
+                        h.ip == localIp -> "Este dispositivo"
+                        h.hostname != "Dispositivo LAN" -> h.hostname
+                        h.openPorts.contains(9100) -> "Impressora de Rede"
+                        h.openPorts.contains(554) -> "Câmera IP / NVR"
+                        h.openPorts.contains(445) -> "Computador / NAS (SMB)"
+                        h.openPorts.contains(22) -> "Servidor Linux / SSH"
+                        h.openPorts.contains(80) || h.openPorts.contains(443) -> "Dispositivo Web / IoT"
+                        else -> "Dispositivo LAN"
+                    }
+
+                    val vendor = if (isValidMac(resolvedMac)) {
+                        OuiLookup.lookupVendor(resolvedMac)
+                    } else if (h.ip == localIp) {
+                        android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+                    } else {
+                        ""
+                    }
+
+                    h.copy(
+                        macAddress = resolvedMac,
+                        macSource = source,
+                        hostname = resolvedName,
+                        vendor = vendor
+                    )
+                }
+            }.awaitAll()
         }.sortedBy { ipToLong(it.ip) }
     }
 
-    // NetBIOS NBSTAT (UDP 137) extracts real MAC + Hostname even on Android 11-15
-    private fun queryNetBiosInfo(ip: String): Pair<String, String>? {
+    private fun isValidMac(mac: String): Boolean {
+        val m = mac.uppercase()
+        return m.length == 17 && m.contains(":") && m != "00:00:00:00:00:00" && m != "02:00:00:00:00:00"
+    }
+
+    private fun readLocalInterfaceMac(localIp: String): String? {
         return runCatching {
-            val req = byteArrayOf(
-                0xA2.toByte(), 0x48, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x20, 0x43, 0x4B, 0x41,
-                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
-                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
-                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
-                0x41, 0x41, 0x41, 0x41, 0x41, 0x00, 0x00, 0x21,
-                0x00, 0x01
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                val addrs = nif.inetAddresses
+                var match = false
+                while (addrs.hasMoreElements()) {
+                    if (addrs.nextElement().hostAddress == localIp) {
+                        match = true
+                        break
+                    }
+                }
+                if (match) {
+                    val hw = nif.hardwareAddress ?: return null
+                    if (hw.size == 6) {
+                        val mac = hw.joinToString(":") { b -> String.format("%02X", b.toInt() and 0xFF) }
+                        if (isValidMac(mac)) return mac
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    // NetBIOS NBSTAT (UDP 137) — extracts real MAC + Hostname on Android 10-15 without root
+    private fun queryNetBiosInfo(ip: String): Pair<String, String>? {
+        val req = byteArrayOf(
+            0xA2.toByte(), 0x48, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x20, 0x43, 0x4B, 0x41,
+            0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+            0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+            0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+            0x41, 0x41, 0x41, 0x41, 0x41, 0x00, 0x00, 0x21,
+            0x00, 0x01
+        )
+        repeat(2) {
+            val res = runCatching {
+                DatagramSocket().use { sock ->
+                    sock.soTimeout = 350
+                    val addr = InetAddress.getByName(ip)
+                    sock.send(DatagramPacket(req, req.size, addr, 137))
+                    val respBuf = ByteArray(512)
+                    val respPkt = DatagramPacket(respBuf, respBuf.size)
+                    sock.receive(respPkt)
+                    val len = respPkt.length
+                    if (len < 57) return@use null
+                    val numNames = respBuf[56].toInt() and 0xFF
+                    val name = if (numNames > 0 && len >= 57 + 15) {
+                        String(respBuf, 57, 15, Charsets.US_ASCII).trim()
+                    } else ""
+                    val macOffset = 57 + (numNames * 18)
+                    val mac = if (len >= macOffset + 6) {
+                        (0 until 6).joinToString(":") { i -> String.format("%02X", respBuf[macOffset + i].toInt() and 0xFF) }
+                    } else ""
+                    val cleanMac = if (isValidMac(mac)) mac else ""
+                    if (name.isBlank() && cleanMac.isBlank()) null else (name to cleanMac)
+                }
+            }.getOrNull()
+            if (res != null) return res
+        }
+        return null
+    }
+
+    // SNMP v1 GETNEXT for ifPhysAddress (1.3.6.1.2.1.2.2.1.6) using community "public"
+    private fun querySnmpMac(ip: String): String? {
+        return runCatching {
+            val pkt = byteArrayOf(
+                0x30, 0x29, 0x02, 0x01, 0x00, 0x04, 0x06,
+                0x70, 0x75, 0x62, 0x6C, 0x69, 0x63, // "public"
+                0xA1.toByte(), 0x1C, 0x02, 0x04, 0x01, 0x02, 0x03, 0x04,
+                0x02, 0x01, 0x00, 0x02, 0x01, 0x00, 0x30, 0x0E, 0x30, 0x0C,
+                0x06, 0x08, 0x2B, 0x06, 0x01, 0x02, 0x01, 0x02, 0x02, 0x01, 0x06, 0x05, 0x00
             )
             DatagramSocket().use { sock ->
-                sock.soTimeout = 220
-                val addr = InetAddress.getByName(ip)
-                sock.send(DatagramPacket(req, req.size, addr, 137))
-                val respBuf = ByteArray(512)
-                val respPkt = DatagramPacket(respBuf, respBuf.size)
-                sock.receive(respPkt)
-                val len = respPkt.length
-                if (len < 57) return@use null
-                val numNames = respBuf[56].toInt() and 0xFF
-                val name = if (numNames > 0 && len >= 57 + 15) {
-                    String(respBuf, 57, 15, Charsets.US_ASCII).trim()
-                } else ""
-                val macOffset = 57 + (numNames * 18)
-                val mac = if (len >= macOffset + 6) {
-                    (0 until 6).joinToString(":") { i -> String.format("%02X", respBuf[macOffset + i].toInt() and 0xFF) }
-                } else ""
-                val cleanMac = if (mac == "00:00:00:00:00:00") "" else mac
-                if (name.isBlank() && cleanMac.isBlank()) null else (name to cleanMac)
+                sock.soTimeout = 250
+                sock.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(ip), 161))
+                val buf = ByteArray(256)
+                val rp = DatagramPacket(buf, buf.size)
+                sock.receive(rp)
+                val len = rp.length
+                for (i in 0 until len - 7) {
+                    if (buf[i] == 0x04.toByte() && buf[i + 1] == 0x06.toByte()) {
+                        val candidate = (0 until 6).joinToString(":") { j ->
+                            String.format("%02X", buf[i + 2 + j].toInt() and 0xFF)
+                        }
+                        if (isValidMac(candidate)) return@use candidate
+                    }
+                }
+                null
             }
         }.getOrNull()
     }
@@ -139,7 +228,7 @@ object LanScannerEngine {
                     if (cols.size >= 4) {
                         val ip = cols[0]
                         val mac = cols[3].uppercase()
-                        if (mac != "00:00:00:00:00:00" && mac.length == 17) map[ip] = mac
+                        if (isValidMac(mac)) map[ip] = mac
                     }
                 }
             }
@@ -154,7 +243,7 @@ object LanScannerEngine {
                 out.lineSequence().forEach { line ->
                     val ip = ipRegex.find(line)?.value
                     val mac = macRegex.find(line)?.value?.uppercase()
-                    if (ip != null && mac != null && mac != "00:00:00:00:00:00") map[ip] = mac
+                    if (ip != null && mac != null && isValidMac(mac)) map[ip] = mac
                 }
             }
         }
@@ -164,13 +253,13 @@ object LanScannerEngine {
     private fun probeSingleIp(ip: String): LanHostResult? {
         val start = System.currentTimeMillis()
         val addr = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return null
-        val reachable = runCatching { addr.isReachable(300) }.getOrDefault(false)
+        val reachable = runCatching { addr.isReachable(280) }.getOrDefault(false)
         val openPorts = mutableListOf<Int>()
 
         for (port in probePorts) {
             val ok = runCatching {
                 Socket().use { s ->
-                    s.connect(InetSocketAddress(ip, port), 160)
+                    s.connect(InetSocketAddress(ip, port), 140)
                     true
                 }
             }.getOrDefault(false)
@@ -183,6 +272,7 @@ object LanScannerEngine {
         return LanHostResult(
             ip = ip,
             macAddress = "--",
+            macSource = "",
             hostname = if (hostName == ip) "Dispositivo LAN" else hostName,
             vendor = "",
             latencyMs = latency,
@@ -191,7 +281,7 @@ object LanScannerEngine {
     }
 
     fun toEntity(host: LanHostResult): LanDeviceEntity = LanDeviceEntity(
-        macOrIp = if (host.macAddress.length == 17 && host.macAddress.contains(":")) host.macAddress else host.ip,
+        macOrIp = if (isValidMac(host.macAddress)) host.macAddress else host.ip,
         ip = host.ip,
         hostname = host.hostname,
         vendor = host.vendor.ifBlank { "LAN" },
