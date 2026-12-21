@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Computer
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radar
@@ -62,11 +64,13 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +99,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -126,6 +131,15 @@ data class ToolEntry(
     val categoryIndex: Int
 )
 
+private val categoryAccents = listOf(
+    Color(0xFF4FC3F7), // 0: Wi-Fi & Diagnóstico
+    Color(0xFF26A69A), // 1: Rede & DNS
+    Color(0xFFFFB300), // 2: Velocidade & Stats
+    Color(0xFFCE93D8), // 3: Acesso Remoto
+    Color(0xFF66BB6A), // 4: Utilitários Dev
+    Color(0xFF90CAF9)  // 5: Sistema
+)
+
 private data class LiveNetworkSnapshot(
     val isOnline: Boolean,
     val isWifi: Boolean,
@@ -141,13 +155,8 @@ private fun readNetworkSnapshot(context: Context): LiveNetworkSnapshot {
         val caps = if (activeNetwork != null) cm.getNetworkCapabilities(activeNetwork) else null
         val isOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-
         val linkProps = if (activeNetwork != null) cm.getLinkProperties(activeNetwork) else null
-        val localIp = linkProps?.linkAddresses
-            ?.mapNotNull { it.address }
-            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
-            ?.hostAddress ?: "--"
-
+        val localIp = linkProps?.linkAddresses?.mapNotNull { it.address }?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress ?: "--"
         var rssi: Int? = null
         var speed: Int? = null
         if (isWifi) {
@@ -159,22 +168,8 @@ private fun readNetworkSnapshot(context: Context): LiveNetworkSnapshot {
                 speed = info.linkSpeed.takeIf { it > 0 }
             }
         }
-        LiveNetworkSnapshot(
-            isOnline = isOnline,
-            isWifi = isWifi,
-            localIp = localIp,
-            rssiDbm = rssi,
-            linkSpeedMbps = speed
-        )
-    }.getOrElse {
-        LiveNetworkSnapshot(
-            isOnline = false,
-            isWifi = false,
-            localIp = "--",
-            rssiDbm = null,
-            linkSpeedMbps = null
-        )
-    }
+        LiveNetworkSnapshot(isOnline, isWifi, localIp, rssi, speed)
+    }.getOrElse { LiveNetworkSnapshot(false, false, "--", null, null) }
 }
 
 @Composable
@@ -190,26 +185,18 @@ fun HomeScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var panelMode by remember { mutableIntStateOf(0) } // 0: Tempo real, 1: Testes ativos, 2: Dados passivos
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
 
-    val expandedDrawerCategories = remember {
-        mutableStateMapOf(
-            0 to true,
-            1 to false,
-            2 to false,
-            3 to false,
-            4 to false,
-            5 to false
-        )
-    }
+    val expandedDrawerCategories = remember { mutableStateMapOf(0 to true, 1 to false, 2 to false, 3 to false, 4 to false, 5 to false) }
 
     val allTools = remember {
         listOf(
-            // 0: Network & Wi-Fi
             ToolEntry(Routes.NETWORK_DETAILS, R.string.tool_network_details, R.string.tool_network_details_sub, Icons.Default.Info, 0),
+            ToolEntry(Routes.MOBILE_INFRA, R.string.tool_mobile_infra, R.string.tool_mobile_infra_sub, Icons.Default.CellTower, 0),
             ToolEntry(Routes.WIFI_ANALYZER, R.string.tool_wifi_analyzer, R.string.tool_wifi_analyzer_sub, Icons.Default.Wifi, 0),
             ToolEntry(Routes.LAN_SCANNER, R.string.tool_lan_scanner, R.string.tool_lan_scanner_sub, Icons.Default.Computer, 0),
             ToolEntry(Routes.SUBNET_SCANNER, R.string.tool_subnet_scanner, R.string.tool_subnet_scanner_sub, Icons.Default.Radar, 0),
@@ -220,7 +207,6 @@ fun HomeScreen(
             ToolEntry(Routes.MAC_LOOKUP, R.string.tool_mac_lookup, R.string.tool_mac_lookup_sub, Icons.Default.Storage, 0),
             ToolEntry(Routes.HOST_CONVERTER, R.string.tool_host_converter, R.string.tool_host_converter_sub, Icons.Default.Link, 0),
 
-            // 1: Network & DNS Tools
             ToolEntry(Routes.PING, R.string.tool_ping, R.string.tool_ping_sub, Icons.Default.NetworkCheck, 1),
             ToolEntry(Routes.VISUAL_PING, R.string.tool_visual_ping, R.string.tool_visual_ping_sub, Icons.Default.Speed, 1),
             ToolEntry(Routes.TRACEROUTE, R.string.tool_traceroute, R.string.tool_traceroute_sub, Icons.Default.Public, 1),
@@ -234,19 +220,17 @@ fun HomeScreen(
             ToolEntry(Routes.PORT_SCANNER, R.string.tool_port_scanner, R.string.tool_port_scanner_sub, Icons.Default.Radar, 1),
             ToolEntry(Routes.IP_CALC, R.string.tool_ip_calc, R.string.tool_ip_calc_sub, Icons.Default.Build, 1),
 
-            // 2: Speed & Stats
             ToolEntry(Routes.SPEED_TEST, R.string.tool_speed_test, R.string.tool_speed_test_sub, Icons.Default.Speed, 2),
             ToolEntry(Routes.IPERF3, R.string.tool_iperf3, R.string.tool_iperf3_sub, Icons.Default.NetworkCheck, 2),
             ToolEntry(Routes.NET_STATS, R.string.tool_net_stats, R.string.tool_net_stats_sub, Icons.Default.Storage, 2),
 
-            // 3: Remote Access & Files
             ToolEntry(Routes.WOL, R.string.tool_wol, R.string.tool_wol_sub, Icons.Default.PowerSettingsNew, 3),
             ToolEntry(Routes.SSH, R.string.tool_ssh, R.string.tool_ssh_sub, Icons.Default.Terminal, 3),
             ToolEntry(Routes.TELNET, R.string.tool_telnet, R.string.tool_telnet_sub, Icons.Default.Terminal, 3),
             ToolEntry(Routes.FTP_CLIENT, R.string.tool_ftp_client, R.string.tool_ftp_client_sub, Icons.Default.Folder, 3),
             ToolEntry(Routes.FTP_SERVER, R.string.tool_ftp_server, R.string.tool_ftp_server_sub, Icons.Default.Storage, 3),
 
-            // 4: Dev Utilities
+            ToolEntry(Routes.URL_SHORTENER, R.string.tool_url_shortener, R.string.tool_url_shortener_sub, Icons.Default.Link, 4),
             ToolEntry(Routes.URL_CODEC, R.string.tool_url_codec, R.string.tool_url_codec_sub, Icons.Default.Link, 4),
             ToolEntry(Routes.BASE64_CODEC, R.string.tool_base64, R.string.tool_base64_sub, Icons.Default.Code, 4),
             ToolEntry(Routes.HEX_CODEC, R.string.tool_hex, R.string.tool_hex_sub, Icons.Default.Code, 4),
@@ -254,7 +238,6 @@ fun HomeScreen(
             ToolEntry(Routes.UUID_GEN, R.string.tool_uuid, R.string.tool_uuid_sub, Icons.Default.Key, 4),
             ToolEntry(Routes.PASSWORD_GEN, R.string.tool_password, R.string.tool_password_sub, Icons.Default.Key, 4),
 
-            // 5: System
             ToolEntry(Routes.FAVORITES, R.string.tool_favorites, R.string.tool_favorites_sub, Icons.Default.Star, 5),
             ToolEntry(Routes.SHORTCUTS, R.string.tool_shortcuts, R.string.tool_shortcuts_sub, Icons.Default.Shortcut, 5),
             ToolEntry(Routes.BACKUP_RESTORE, R.string.tool_backup, R.string.tool_backup_sub, Icons.Default.Save, 5),
@@ -266,155 +249,55 @@ fun HomeScreen(
         )
     }
 
-    val categoryTitles = listOf(
-        R.string.cat_network,
-        R.string.cat_tools,
-        R.string.cat_speed,
-        R.string.cat_remote,
-        R.string.cat_dev,
-        R.string.cat_system
-    )
-
-    val categoryIcons = listOf(
-        Icons.Default.Wifi,
-        Icons.Default.Dns,
-        Icons.Default.Speed,
-        Icons.Default.Terminal,
-        Icons.Default.Code,
-        Icons.Default.Settings
-    )
+    val categoryTitles = listOf(R.string.cat_network, R.string.cat_tools, R.string.cat_speed, R.string.cat_remote, R.string.cat_dev, R.string.cat_system)
+    val categoryIcons = listOf(Icons.Default.Wifi, Icons.Default.Dns, Icons.Default.Speed, Icons.Default.Terminal, Icons.Default.Code, Icons.Default.Settings)
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier
-                    .width(305.dp)
-                    .fillMaxHeight(),
-                drawerContainerColor = MaterialTheme.colorScheme.surface
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_about_logo),
-                            contentDescription = stringResource(R.string.app_name),
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
+            ModalDrawerSheet(modifier = Modifier.width(305.dp).fillMaxHeight(), drawerContainerColor = MaterialTheme.colorScheme.surface) {
+                Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(painter = painterResource(R.drawable.ic_about_logo), contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.about_version_format,
-                                    BuildConfig.VERSION_NAME,
-                                    BuildConfig.VERSION_CODE
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.about_version_format, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp)
-                    ) {
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                         categoryTitles.forEachIndexed { catIdx, titleRes ->
                             val isExpanded = expandedDrawerCategories[catIdx] == true
                             val itemsInCat = allTools.filter { it.categoryIndex == catIdx }
-
+                            val accent = categoryAccents[catIdx]
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        expandedDrawerCategories[catIdx] = !isExpanded
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { expandedDrawerCategories[catIdx] = !isExpanded }.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = categoryIcons[catIdx],
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Icon(categoryIcons[catIdx], contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = stringResource(titleRes),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Icon(if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
                             }
-
                             AnimatedVisibility(visible = isExpanded) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 24.dp, end = 12.dp, bottom = 6.dp)
-                                ) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 6.dp)) {
                                     itemsInCat.forEach { entry ->
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    scope.launch { drawerState.close() }
-                                                    onNavigate(entry.route)
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                                scope.launch { drawerState.close() }
+                                                onNavigate(entry.route)
+                                            }.padding(horizontal = 12.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = entry.icon,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                            Icon(entry.icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(12.dp))
-                                            Text(
-                                                text = stringResource(entry.titleRes),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Text(stringResource(entry.titleRes), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
                             }
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 14.dp))
                         }
                     }
                 }
@@ -425,112 +308,24 @@ fun HomeScreen(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(58.dp)
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+                        Row(modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = stringResource(R.string.menu_drawer),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                                Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu_drawer), tint = MaterialTheme.colorScheme.primary)
                             }
-                            Image(
-                                painter = painterResource(R.drawable.ic_about_logo),
-                                contentDescription = stringResource(R.string.app_name),
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                            )
+                            Image(painter = painterResource(R.drawable.ic_about_logo), contentDescription = null, modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)))
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             IconButton(onClick = { searchVisible = !searchVisible }) {
-                                Icon(
-                                    imageVector = if (searchVisible) Icons.Default.Close else Icons.Default.Search,
-                                    contentDescription = stringResource(R.string.action_search),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                                Icon(if (searchVisible) Icons.Default.Close else Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                             Box {
-                                IconButton(onClick = { menuExpanded = true }) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_language)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Language,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            showLanguageDialog = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_support)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_support),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onNavigate(Routes.SUPPORT)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_settings)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Settings,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onNavigate(Routes.SETTINGS)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_about)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Info,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onNavigate(Routes.ABOUT)
-                                        }
-                                    )
+                                IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, contentDescription = null) }
+                                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_language)) }, leadingIcon = { Icon(Icons.Default.Language, null) }, onClick = { menuExpanded = false; showLanguageDialog = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_support)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_support), null) }, onClick = { menuExpanded = false; onNavigate(Routes.SUPPORT) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_settings)) }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = { menuExpanded = false; onNavigate(Routes.SETTINGS) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_about)) }, leadingIcon = { Icon(Icons.Default.Info, null) }, onClick = { menuExpanded = false; onNavigate(Routes.ABOUT) })
                                 }
                             }
                         }
@@ -539,34 +334,11 @@ fun HomeScreen(
                 }
             },
             bottomBar = {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.navigationBarsPadding()
-                ) {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_home), maxLines = 1) }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { onNavigate(Routes.FAVORITES) },
-                        icon = { Icon(Icons.Default.Star, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_favorites), maxLines = 1) }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.Build, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_tools), maxLines = 1) }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 3,
-                        onClick = { selectedTab = 3 },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_system), maxLines = 1) }
-                    )
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.navigationBarsPadding()) {
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text(stringResource(R.string.nav_home), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { onNavigate(Routes.FAVORITES) }, icon = { Icon(Icons.Default.Star, null) }, label = { Text(stringResource(R.string.nav_favorites), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Build, null) }, label = { Text(stringResource(R.string.nav_tools), maxLines = 1) })
+                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.nav_system), maxLines = 1) })
                 }
             }
         ) { innerPadding ->
@@ -575,13 +347,10 @@ fun HomeScreen(
                 3 -> listOf(5)
                 else -> listOf(0, 1, 2, 3, 4, 5)
             }
-
             val queryLower = searchQuery.trim().lowercase()
 
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -591,7 +360,7 @@ fun HomeScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = { Text(stringResource(R.string.search_hint)) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -601,15 +370,21 @@ fun HomeScreen(
 
                 if (selectedTab == 0 && queryLower.isBlank()) {
                     item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = panelMode == 0, onClick = { panelMode = 0 }, leadingIcon = { Icon(Icons.Default.Timeline, null, Modifier.size(16.dp)) }, label = { Text(stringResource(R.string.panel_realtime)) })
+                            FilterChip(selected = panelMode == 1, onClick = { panelMode = 1 }, leadingIcon = { Icon(Icons.Default.PlayCircle, null, Modifier.size(16.dp)) }, label = { Text(stringResource(R.string.panel_active)) })
+                            FilterChip(selected = panelMode == 2, onClick = { panelMode = 2 }, leadingIcon = { Icon(Icons.Default.CellTower, null, Modifier.size(16.dp)) }, label = { Text(stringResource(R.string.panel_passive)) })
+                        }
+                    }
+                    item {
                         RealtimeStatusGrid(
                             snapshot = snapshot,
                             onOpenWifi = { onNavigate(Routes.WIFI_ANALYZER) },
-                            onOpenDetails = { onNavigate(Routes.NETWORK_DETAILS) }
+                            onOpenDetails = { onNavigate(Routes.NETWORK_DETAILS) },
+                            onOpenMobileInfra = { onNavigate(Routes.MOBILE_INFRA) }
                         )
                     }
-                    item {
-                        QuickTestsRow(onNavigate = onNavigate)
-                    }
+                    item { QuickTestsRow(onNavigate = onNavigate) }
                 }
 
                 filteredCategories.forEach { catIdx ->
@@ -621,32 +396,16 @@ fun HomeScreen(
                             )
                     }
                     if (itemsInCat.isNotEmpty()) {
+                        val accent = categoryAccents[catIdx]
                         item(key = "cat_$catIdx") {
-                            Text(
-                                text = stringResource(categoryTitles[catIdx]),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                            )
+                            Text(stringResource(categoryTitles[catIdx]), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
                         }
                         val pairs = itemsInCat.chunked(2)
                         items(pairs.size, key = { idx -> "row_${catIdx}_$idx" }) { rowIdx ->
                             val pair = pairs[rowIdx]
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                pair.forEach { entry ->
-                                    ToolGridCard(
-                                        entry = entry,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { onNavigate(entry.route) }
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { entry -> ToolGridCard(entry, accent, Modifier.weight(1f)) { onNavigate(entry.route) } }
+                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -658,48 +417,27 @@ fun HomeScreen(
     if (showLanguageDialog) {
         AlertDialog(
             onDismissRequest = { showLanguageDialog = false },
-            title = { Text(text = stringResource(R.string.language_title)) },
+            title = { Text(stringResource(R.string.language_title)) },
             text = {
                 Column {
-                    val options = listOf(
-                        "pt" to stringResource(R.string.language_pt),
-                        "en" to stringResource(R.string.language_en),
-                        "es" to stringResource(R.string.language_es)
-                    )
-                    options.forEach { (code, label) ->
+                    listOf("pt" to R.string.language_pt, "en" to R.string.language_en, "es" to R.string.language_es).forEach { (code, res) ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    showLanguageDialog = false
-                                    scope.launch {
-                                        settingsStore.setLanguageCode(code)
-                                        onLanguageChanged(code)
-                                    }
-                                }
-                                .padding(vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                showLanguageDialog = false
+                                scope.launch { settingsStore.setLanguageCode(code); onLanguageChanged(code) }
+                            }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(
-                                selected = settings.languageCode == code,
-                                onClick = {
-                                    showLanguageDialog = false
-                                    scope.launch {
-                                        settingsStore.setLanguageCode(code)
-                                        onLanguageChanged(code)
-                                    }
-                                }
-                            )
-                            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                            RadioButton(selected = settings.languageCode == code, onClick = {
+                                showLanguageDialog = false
+                                scope.launch { settingsStore.setLanguageCode(code); onLanguageChanged(code) }
+                            })
+                            Text(stringResource(res))
                         }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) {
-                    Text(text = stringResource(R.string.action_close))
-                }
-            }
+            confirmButton = { TextButton(onClick = { showLanguageDialog = false }) { Text(stringResource(R.string.action_close)) } }
         )
     }
 }
@@ -708,153 +446,85 @@ fun HomeScreen(
 private fun RealtimeStatusGrid(
     snapshot: LiveNetworkSnapshot,
     onOpenWifi: () -> Unit,
-    onOpenDetails: () -> Unit
+    onOpenDetails: () -> Unit,
+    onOpenMobileInfra: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onOpenWifi),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenWifi),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.6f))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (snapshot.isWifi) stringResource(R.string.status_wifi) else stringResource(R.string.status_mobile),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (snapshot.isOnline) StatusGreen else StatusRed)
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                val rssi = snapshot.rssiDbm ?: -65
-                val progress = ((rssi + 100f) / 70f).coerceIn(0.08f, 1f)
-                val arcColor = when {
-                    rssi >= -55 -> StatusGreen
-                    rssi >= -75 -> StatusAmber
-                    else -> StatusRed
-                }
-                Box(
-                    modifier = Modifier.size(92.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeWidth = 9.dp.toPx()
-                        val pad = strokeWidth / 2f
-                        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                        drawArc(
-                            color = Color(0xFF1E324F),
-                            startAngle = 140f,
-                            sweepAngle = 260f,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = arcColor,
-                            startAngle = 140f,
-                            sweepAngle = 260f * progress,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
+                Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (snapshot.isWifi) stringResource(R.string.status_wifi) else stringResource(R.string.status_mobile), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF4FC3F7))
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (snapshot.isOnline) StatusGreen else StatusRed))
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (snapshot.rssiDbm != null) "${snapshot.rssiDbm}" else "--",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "dBm",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val rssi = snapshot.rssiDbm ?: -65
+                    val progress = ((rssi + 100f) / 70f).coerceIn(0.08f, 1f)
+                    Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 9.dp.toPx()
+                            val pad = stroke / 2f
+                            val sz = Size(size.width - stroke, size.height - stroke)
+                            drawArc(color = Color(0xFF1E324F), startAngle = 140f, sweepAngle = 260f, useCenter = false, topLeft = Offset(pad, pad), size = sz, style = Stroke(stroke, cap = StrokeCap.Round))
+                            drawArc(
+                                brush = Brush.sweepGradient(listOf(StatusRed, StatusAmber, StatusGreen)),
+                                startAngle = 140f,
+                                sweepAngle = 260f * progress,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = sz,
+                                style = Stroke(stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (snapshot.rssiDbm != null) "${snapshot.rssiDbm}" else "--", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(if (snapshot.linkSpeedMbps != null) "${snapshot.linkSpeedMbps} Mbps" else stringResource(R.string.status_signal), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Surface(
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenDetails),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.6f))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (snapshot.isOnline) stringResource(R.string.status_online) else stringResource(R.string.status_offline), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (snapshot.isOnline) StatusGreen else StatusRed)
+                    Text(stringResource(R.string.status_local_ip), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(snapshot.localIp, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.tool_network_details), style = MaterialTheme.typography.bodySmall, color = StatusGreen)
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = StatusGreen, modifier = Modifier.size(16.dp))
                     }
                 }
-                Text(
-                    text = if (snapshot.linkSpeedMbps != null) "${snapshot.linkSpeedMbps} Mbps" else stringResource(R.string.status_signal),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
+        // Clickable RMF / Mobile Networks card
         Surface(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onOpenDetails),
-            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpenMobileInfra),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+            border = BorderStroke(1.dp, Color(0xFFCE93D8).copy(alpha = 0.65f))
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = if (snapshot.isOnline) stringResource(R.string.status_online) else stringResource(R.string.status_offline),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (snapshot.isOnline) StatusGreen else StatusRed
-                )
-                Text(
-                    text = stringResource(R.string.status_local_ip),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = snapshot.localIp,
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.tool_network_details),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.CellTower, contentDescription = null, tint = Color(0xFFCE93D8))
+                    Column {
+                        Text(stringResource(R.string.tool_mobile_infra), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tool_mobile_infra_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCE93D8))
             }
         }
     }
@@ -869,44 +539,20 @@ private fun QuickTestsRow(onNavigate: (String) -> Unit) {
         Triple(Routes.TRACEROUTE, R.string.tool_traceroute, Icons.Default.Public)
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.quick_tests_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            quickItems.forEach { (route, titleRes, icon) ->
+        Text(stringResource(R.string.quick_tests_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            quickItems.forEachIndexed { idx, (route, titleRes, icon) ->
+                val accent = categoryAccents[idx % categoryAccents.size]
                 Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onNavigate(route) },
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onNavigate(route) },
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
                 ) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Column(modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(titleRes),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Text(stringResource(titleRes), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -915,57 +561,22 @@ private fun QuickTestsRow(onNavigate: (String) -> Unit) {
 }
 
 @Composable
-private fun ToolGridCard(
-    entry: ToolEntry,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
+private fun ToolGridCard(entry: ToolEntry, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = entry.icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            ) { Icon(entry.icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp)) }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(entry.titleRes),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(entry.subtitleRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleMedium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(entry.subtitleRes), style = MaterialTheme.typography.bodySmall, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

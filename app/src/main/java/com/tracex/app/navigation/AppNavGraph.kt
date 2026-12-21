@@ -17,6 +17,8 @@ import com.tracex.app.ui.dev.HashGeneratorScreen
 import com.tracex.app.ui.dev.HexCodecScreen
 import com.tracex.app.ui.dev.PasswordGeneratorScreen
 import com.tracex.app.ui.dev.UrlCodecScreen
+import com.tracex.app.ui.dev.UrlShortenerScreen
+import com.tracex.app.ui.network.MobileInfraScreen
 import com.tracex.app.ui.dev.UuidGeneratorScreen
 import com.tracex.app.ui.home.HomeScreen
 import com.tracex.app.ui.network.BonjourScanScreen
@@ -65,6 +67,7 @@ object Routes {
     // Phase 2 - Local Diagnostics & Wi-Fi 360
     const val NETWORK_DETAILS = "network/details"
     const val WIFI_ANALYZER = "network/wifi"
+    const val MOBILE_INFRA = "network/mobile_infra"
     const val LAN_SCANNER = "network/lan"
     const val SUBNET_SCANNER = "network/subnet"
     const val UPNP_SCAN = "network/upnp"
@@ -100,6 +103,7 @@ object Routes {
 
     // Phase 5 - Dev Utilities
     const val URL_CODEC = "dev/url"
+    const val URL_SHORTENER = "dev/url_shortener"
     const val BASE64_CODEC = "dev/base64"
     const val HEX_CODEC = "dev/hex"
     const val HASH_GEN = "dev/hash"
@@ -188,6 +192,7 @@ fun AppNavGraph(
         // Phase 2 - Local Diagnostics & Wi-Fi 360
         composable(Routes.NETWORK_DETAILS) { NetworkDetailsScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.WIFI_ANALYZER) { WifiAnalyzeScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.MOBILE_INFRA) { MobileInfraScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.LAN_SCANNER) {
             LanScanScreen(lanDeviceDao = app.database.lanDeviceDao(), onBack = { navController.popBackStack() })
         }
@@ -227,6 +232,7 @@ fun AppNavGraph(
 
         // Phase 5 - Dev Utilities
         composable(Routes.URL_CODEC) { UrlCodecScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.URL_SHORTENER) { UrlShortenerScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.BASE64_CODEC) { Base64CodecScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.HEX_CODEC) { HexCodecScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.HASH_GEN) { HashGeneratorScreen(onBack = { navController.popBackStack() }) }

@@ -9,12 +9,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 
 data class LanHostResult(
     val ip: String,
+    val macAddress: String,
     val hostname: String,
     val vendor: String,
     val latencyMs: Long,
@@ -56,7 +58,34 @@ object LanScannerEngine {
             }.awaitAll()
         }
 
-        found.sortedBy { ipToLong(it.ip) }
+        val arpMap = readArpCache()
+        val enriched = found.map { h ->
+            val mac = arpMap[h.ip] ?: "--"
+            val vendor = if (mac != "--") OuiLookup.lookupVendor(mac) else "Desconhecido"
+            h.copy(macAddress = mac, vendor = vendor)
+        }.sortedBy { ipToLong(it.ip) }
+
+        enriched
+    }
+
+    private fun readArpCache(): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        runCatching {
+            val arpFile = File("/proc/net/arp")
+            if (arpFile.exists() && arpFile.canRead()) {
+                arpFile.readLines().drop(1).forEach { line ->
+                    val cols = line.trim().split(Regex("""\s+"""))
+                    if (cols.size >= 4) {
+                        val ip = cols[0]
+                        val mac = cols[3].uppercase()
+                        if (mac != "00:00:00:00:00:00" && mac.length == 17) {
+                            map[ip] = mac
+                        }
+                    }
+                }
+            }
+        }
+        return map
     }
 
     private fun probeSingleIp(ip: String): LanHostResult? {
@@ -78,18 +107,18 @@ object LanScannerEngine {
         if (!reachable && openPorts.isEmpty()) return null
         val latency = (System.currentTimeMillis() - start).coerceAtLeast(1L)
         val hostName = runCatching { addr.canonicalHostName }.getOrDefault(ip)
-        val vendor = OuiLookup.lookupVendor("")
         return LanHostResult(
             ip = ip,
+            macAddress = "--",
             hostname = if (hostName == ip) "Dispositivo LAN" else hostName,
-            vendor = vendor,
+            vendor = "Desconhecido",
             latencyMs = latency,
             openPorts = openPorts
         )
     }
 
     fun toEntity(host: LanHostResult): LanDeviceEntity = LanDeviceEntity(
-        macOrIp = host.ip,
+        macOrIp = if (host.macAddress != "--") host.macAddress else host.ip,
         ip = host.ip,
         hostname = host.hostname,
         vendor = host.vendor,

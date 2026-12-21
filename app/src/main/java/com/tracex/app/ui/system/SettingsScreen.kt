@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tracex.app.R
+import com.tracex.app.data.prefs.AutoBackupFrequency
 import com.tracex.app.data.prefs.SettingsStore
 import com.tracex.app.data.prefs.UserSettings
 import com.tracex.app.ui.components.TraceXStandardTopBar
@@ -90,11 +91,47 @@ fun SettingsScreen(
                                 selected = settings.themeMode == key,
                                 onClick = { scope.launch { settingsStore.setThemeMode(key) } }
                             )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.backup_auto_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val backupOptions = listOf(
+                        AutoBackupFrequency.OFF to stringResource(R.string.backup_freq_off),
+                        AutoBackupFrequency.HOURLY to stringResource(R.string.backup_freq_hourly),
+                        AutoBackupFrequency.DAILY to stringResource(R.string.backup_freq_daily),
+                        AutoBackupFrequency.WEEKLY to stringResource(R.string.backup_freq_weekly),
+                        AutoBackupFrequency.MONTHLY to stringResource(R.string.backup_freq_monthly),
+                        AutoBackupFrequency.ON_CHANGE to stringResource(R.string.backup_freq_onchange)
+                    )
+                    backupOptions.forEach { (freq, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { scope.launch { settingsStore.setAutoBackupFrequency(freq) } }
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = settings.autoBackupFrequency == freq,
+                                onClick = { scope.launch { settingsStore.setAutoBackupFrequency(freq) } }
                             )
+                            Text(text = label, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -110,8 +147,7 @@ fun SettingsScreen(
                     Text(
                         text = stringResource(R.string.language_title),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     val langOptions = listOf(
@@ -141,11 +177,7 @@ fun SettingsScreen(
                                     }
                                 }
                             )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Text(text = label, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -158,29 +190,17 @@ fun SettingsScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "${stringResource(R.string.settings_ping_count)}: ${settings.defaultPingCount}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Text(text = "${stringResource(R.string.settings_ping_count)}: ${settings.defaultPingCount}", style = MaterialTheme.typography.titleMedium)
                     Slider(
                         value = settings.defaultPingCount.toFloat(),
-                        onValueChange = { value ->
-                            scope.launch { settingsStore.setDefaultPingCount(value.toInt()) }
-                        },
+                        onValueChange = { value -> scope.launch { settingsStore.setDefaultPingCount(value.toInt()) } },
                         valueRange = 1f..20f
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "${stringResource(R.string.settings_timeout_ms)}: ${settings.defaultTimeoutMs} ms",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Text(text = "${stringResource(R.string.settings_timeout_ms)}: ${settings.defaultTimeoutMs} ms", style = MaterialTheme.typography.titleMedium)
                     Slider(
                         value = settings.defaultTimeoutMs.toFloat(),
-                        onValueChange = { value ->
-                            scope.launch { settingsStore.setDefaultTimeoutMs(value.toInt()) }
-                        },
+                        onValueChange = { value -> scope.launch { settingsStore.setDefaultTimeoutMs(value.toInt()) } },
                         valueRange = 500f..5000f
                     )
                 }

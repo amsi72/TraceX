@@ -1,80 +1,97 @@
 package com.tracex.app.data.prefs
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.traceXDataStore by preferencesDataStore(name = "tracex_settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "tracex_settings")
+
+enum class AutoBackupFrequency(val key: String) {
+    OFF("off"),
+    HOURLY("hourly"),
+    DAILY("daily"),
+    WEEKLY("weekly"),
+    MONTHLY("monthly"),
+    ON_CHANGE("on_change");
+
+    companion object {
+        fun fromKey(key: String?): AutoBackupFrequency =
+            entries.firstOrNull { it.key == key } ?: OFF
+    }
+}
 
 data class UserSettings(
-    val themeMode: String = "dark",
     val languageCode: String = "pt",
-    val autoCheckUpdates: Boolean = true,
-    val lastUpdateCheckMs: Long = 0L,
+    val themeMode: String = "dark",
+    val autoUpdateCheck: Boolean = true,
+    val lastUpdateCheckEpochMs: Long = 0L,
     val defaultPingCount: Int = 4,
-    val defaultTimeoutMs: Int = 1500
+    val defaultTimeoutMs: Int = 1500,
+    val autoBackupFrequency: AutoBackupFrequency = AutoBackupFrequency.OFF,
+    val lastAutoBackupEpochMs: Long = 0L
 )
 
 class SettingsStore(private val context: Context) {
+    private object Keys {
+        val LANGUAGE = stringPreferencesKey("language_code")
+        val THEME = stringPreferencesKey("theme_mode")
+        val AUTO_UPDATE = booleanPreferencesKey("auto_update_check")
+        val LAST_UPDATE_CHECK = intPreferencesKey("last_update_check_sec")
+        val PING_COUNT = intPreferencesKey("default_ping_count")
+        val TIMEOUT_MS = intPreferencesKey("default_timeout_ms")
+        val AUTO_BACKUP_FREQ = stringPreferencesKey("auto_backup_frequency")
+        val LAST_AUTO_BACKUP_SEC = intPreferencesKey("last_auto_backup_sec")
+    }
 
-    private val syncPrefs = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
-
-    val settingsFlow: Flow<UserSettings> = context.traceXDataStore.data.map { prefs ->
+    val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
-            themeMode = prefs[KEY_THEME_MODE] ?: "dark",
-            languageCode = prefs[KEY_LANGUAGE_CODE] ?: getSavedLanguageSync(context),
-            autoCheckUpdates = prefs[KEY_AUTO_CHECK_UPDATES] ?: true,
-            lastUpdateCheckMs = prefs[KEY_LAST_UPDATE_CHECK_MS] ?: 0L,
-            defaultPingCount = prefs[KEY_PING_COUNT] ?: 4,
-            defaultTimeoutMs = prefs[KEY_TIMEOUT_MS] ?: 1500
+            languageCode = prefs[Keys.LANGUAGE] ?: "pt",
+            themeMode = prefs[Keys.THEME] ?: "dark",
+            autoUpdateCheck = prefs[Keys.AUTO_UPDATE] ?: true,
+            lastUpdateCheckEpochMs = (prefs[Keys.LAST_UPDATE_CHECK] ?: 0).toLong() * 1000L,
+            defaultPingCount = prefs[Keys.PING_COUNT] ?: 4,
+            defaultTimeoutMs = prefs[Keys.TIMEOUT_MS] ?: 1500,
+            autoBackupFrequency = AutoBackupFrequency.fromKey(prefs[Keys.AUTO_BACKUP_FREQ]),
+            lastAutoBackupEpochMs = (prefs[Keys.LAST_AUTO_BACKUP_SEC] ?: 0).toLong() * 1000L
         )
     }
 
+    suspend fun setLanguageCode(code: String) {
+        context.dataStore.edit { it[Keys.LANGUAGE] = code }
+    }
+
     suspend fun setThemeMode(mode: String) {
-        context.traceXDataStore.edit { it[KEY_THEME_MODE] = mode }
+        context.dataStore.edit { it[Keys.THEME] = mode }
     }
 
-    suspend fun setLanguageCode(lang: String) {
-        syncPrefs.edit().putString(KEY_SYNC_LANGUAGE, lang).apply()
-        context.traceXDataStore.edit { it[KEY_LANGUAGE_CODE] = lang }
+    suspend fun setAutoUpdateCheck(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_UPDATE] = enabled }
     }
 
-    suspend fun setAutoCheckUpdates(enabled: Boolean) {
-        context.traceXDataStore.edit { it[KEY_AUTO_CHECK_UPDATES] = enabled }
-    }
-
-    suspend fun setLastUpdateCheckMs(timestampMs: Long) {
-        context.traceXDataStore.edit { it[KEY_LAST_UPDATE_CHECK_MS] = timestampMs }
+    suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
+        context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK] = (epochMs / 1000L).toInt() }
     }
 
     suspend fun setDefaultPingCount(count: Int) {
-        context.traceXDataStore.edit { it[KEY_PING_COUNT] = count.coerceIn(1, 100) }
+        context.dataStore.edit { it[Keys.PING_COUNT] = count.coerceIn(1, 50) }
     }
 
     suspend fun setDefaultTimeoutMs(timeoutMs: Int) {
-        context.traceXDataStore.edit { it[KEY_TIMEOUT_MS] = timeoutMs.coerceIn(200, 10000) }
+        context.dataStore.edit { it[Keys.TIMEOUT_MS] = timeoutMs.coerceIn(300, 10000) }
     }
 
-    companion object {
-        private const val SYNC_PREFS_NAME = "tracex_locale_sync"
-        private const val KEY_SYNC_LANGUAGE = "language_code"
+    suspend fun setAutoBackupFrequency(freq: AutoBackupFrequency) {
+        context.dataStore.edit { it[Keys.AUTO_BACKUP_FREQ] = freq.key }
+    }
 
-        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
-        private val KEY_LANGUAGE_CODE = stringPreferencesKey("language_code")
-        private val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
-        private val KEY_LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
-        private val KEY_PING_COUNT = intPreferencesKey("default_ping_count")
-        private val KEY_TIMEOUT_MS = intPreferencesKey("default_timeout_ms")
-
-        fun getSavedLanguageSync(context: Context): String {
-            return context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_SYNC_LANGUAGE, "pt") ?: "pt"
-        }
+    suspend fun setLastAutoBackupEpochMs(epochMs: Long) {
+        context.dataStore.edit { it[Keys.LAST_AUTO_BACKUP_SEC] = (epochMs / 1000L).toInt() }
     }
 }

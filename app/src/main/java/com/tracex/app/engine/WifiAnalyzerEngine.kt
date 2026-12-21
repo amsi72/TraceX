@@ -71,10 +71,11 @@ object WifiAnalyzerEngine {
             val widthMhz = channelWidthToMhz(sr.channelWidth)
             val band = frequencyToBand(freq)
             val ch = frequencyToChannel(freq)
+            val caps = sr.capabilities.orEmpty()
             val std = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                standardToLabel(sr.wifiStandard)
+                standardToLabel(sr.wifiStandard, freq, caps)
             } else {
-                "Wi-Fi"
+                inferStandardFromCapabilities(caps, freq)
             }
             val mlo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val mldMac = runCatching { sr.apMldMacAddress?.toString() }.getOrNull()
@@ -94,7 +95,7 @@ object WifiAnalyzerEngine {
                 channelWidthMhz = widthMhz,
                 bandLabel = band,
                 standardLabel = std,
-                securityLabel = parseSecurity(sr.capabilities.orEmpty()),
+                securityLabel = parseSecurity(caps),
                 mloInfo = mlo,
                 estimatedDistanceMeters = estimateDistanceFspl(sr.level, freq),
                 isConnected = connectedBssid != null && connectedBssid.equals(bssid, ignoreCase = true)
@@ -130,20 +131,33 @@ object WifiAnalyzerEngine {
         }
     }
 
-    fun standardToLabel(std: Int): String {
+    fun standardToLabel(std: Int, frequencyMhz: Int = 0, capabilities: String = ""): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && std == ScanResult.WIFI_STANDARD_11BE) {
             return "Wi-Fi 7 (802.11be)"
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            when (std) {
-                ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6 / 6E (802.11ax)"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return when (std) {
+                ScanResult.WIFI_STANDARD_11AX -> {
+                    if (frequencyMhz in 5925..7125) "Wi-Fi 6E (802.11ax)" else "Wi-Fi 6 (802.11ax)"
+                }
                 ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5 (802.11ac)"
                 ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4 (802.11n)"
                 ScanResult.WIFI_STANDARD_LEGACY -> "802.11a/b/g"
-                else -> "Desconhecido"
+                else -> inferStandardFromCapabilities(capabilities, frequencyMhz)
             }
-        } else {
-            "802.11"
+        }
+        return inferStandardFromCapabilities(capabilities, frequencyMhz)
+    }
+
+    private fun inferStandardFromCapabilities(caps: String, frequencyMhz: Int): String {
+        val upper = caps.uppercase()
+        return when {
+            upper.contains("EHT") -> "Wi-Fi 7 (802.11be)"
+            upper.contains("HE") -> if (frequencyMhz in 5925..7125) "Wi-Fi 6E (802.11ax)" else "Wi-Fi 6 (802.11ax)"
+            upper.contains("VHT") -> "Wi-Fi 5 (802.11ac)"
+            upper.contains("HT") -> "Wi-Fi 4 (802.11n)"
+            frequencyMhz in 5925..7125 -> "Wi-Fi 6E (802.11ax)"
+            else -> "802.11a/b/g"
         }
     }
 

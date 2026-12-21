@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
@@ -56,6 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -111,47 +113,43 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
             val prev = temporalHistory[key].orEmpty()
             temporalHistory[key] = (prev + ap.rssiDbm).takeLast(24)
         }
-        scope.launch {
-            netDetails = NetworkInfoEngine.loadDetails(context)
-        }
+        scope.launch { netDetails = NetworkInfoEngine.loadDetails(context) }
     }
 
     LaunchedEffect(Unit) {
         val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
         permLauncher.launch(perms.toTypedArray())
         refreshScan(true)
     }
 
-    LaunchedEffect(selectedTab, beepEnabled) {
+    LaunchedEffect(selectedTab) {
         while (true) {
-            delay(3000L)
+            delay(1600L)
             refreshScan(triggerNew = false)
-            if (selectedTab == 5 && beepEnabled) {
-                runCatching {
-                    val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
-                    tg.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
-                    delay(120L)
-                    tg.release()
-                }
-            }
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { beepEnabled = false }
+    // Proportional beep: strong signal = rapid/nearly constant, weak signal = slow
+    LaunchedEffect(beepEnabled, netDetails?.rssiDbm) {
+        while (beepEnabled) {
+            val dbm = netDetails?.rssiDbm ?: aps.firstOrNull { it.isConnected }?.rssiDbm ?: -85
+            val strength = ((dbm + 95f) / 60f).coerceIn(0f, 1f)
+            val toneDurMs = (90 + (strength * 240)).toInt()
+            val pauseMs = (1400 - (strength * 1300)).toLong().coerceAtLeast(80L)
+            runCatching {
+                val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+                tg.startTone(ToneGenerator.TONE_PROP_BEEP, toneDurMs)
+                delay(toneDurMs.toLong())
+                tg.release()
+            }
+            delay(pauseMs)
+        }
     }
 
-    val tabs = listOf(
-        "Varredura",
-        "Dados Wi-Fi",
-        "Canais",
-        "Radar",
-        "Gráficos",
-        "Estabilidade"
-    )
+    DisposableEffect(Unit) { onDispose { beepEnabled = false } }
+
+    val tabs = listOf("Varredura", "Dados Wi-Fi", "Canais", "Radar", "Gráficos", "Estabilidade")
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -163,69 +161,38 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     IconButton(
                         onClick = {
                             runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
+                                context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Nova rede",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    ) { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                     IconButton(onClick = { refreshScan(true) }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.action_refresh),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             )
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            ScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface,
-                edgePadding = 12.dp
-            ) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            ScrollableTabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.surface, edgePadding = 12.dp) {
                 tabs.forEachIndexed { idx, label ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(text = label, maxLines = 1) }
-                    )
+                    Tab(selected = selectedTab == idx, onClick = { selectedTab = idx }, text = { Text(label, maxLines = 1) })
                 }
             }
 
             when (selectedTab) {
                 0 -> {
-                    // Tab 0: Scan
                     val count24 = aps.count { it.bandLabel == "2.4 GHz" }
                     val count5 = aps.count { it.bandLabel == "5 GHz" }
                     val count6 = aps.count { it.bandLabel == "6 GHz" }
-                    val displayList = if (sortBySignal) {
-                        aps.sortedByDescending { it.rssiDbm }
-                    } else {
-                        aps.sortedBy { it.ssid.lowercase() }
-                    }
+                    val displayList = if (sortBySignal) aps.sortedByDescending { it.rssiDbm } else aps.sortedBy { it.ssid.lowercase() }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Total: ${aps.size}  |  2.4G: $count24  •  5G: $count5  •  6G: $count6",
+                            text = "Total: ${aps.size} | 2.4G: $count24 • 5G: $count5 • 6G: $count6",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -237,9 +204,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     }
 
                     LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(displayList, key = { "${it.bssid}_${it.frequencyMhz}" }) { ap ->
@@ -248,58 +213,62 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 ap.rssiDbm >= -75 -> StatusAmber
                                 else -> StatusRed
                             }
+                            val stdColor = when {
+                                ap.standardLabel.contains("7") -> Color(0xFFCE93D8)
+                                ap.standardLabel.contains("6E") -> Color(0xFF29B6F6)
+                                ap.standardLabel.contains("6") -> Color(0xFF4FC3F7)
+                                ap.standardLabel.contains("5") -> StatusGreen
+                                ap.standardLabel.contains("4") -> StatusAmber
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val bandColor = when (ap.bandLabel) {
+                                "6 GHz" -> Color(0xFF7E57C2)
+                                "5 GHz" -> Color(0xFF0288D1)
+                                else -> Color(0xFF00897B)
+                            }
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(
                                     width = if (ap.isConnected) 1.5.dp else 1.dp,
-                                    color = if (ap.isConnected) StatusGreen else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                                    color = if (ap.isConnected) StatusGreen else bandColor.copy(alpha = 0.65f)
                                 )
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Box(modifier = Modifier.width(5.dp).height(112.dp).background(bandColor))
+                                    Column(modifier = Modifier.padding(12.dp).weight(1f)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(
+                                                text = ap.ssid,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (ap.isConnected) StatusGreen else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text("${ap.rssiDbm} dBm", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = sigColor)
+                                        }
+                                        Text("${ap.bssid} • ${ap.vendor}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(ap.standardLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = stdColor)
+                                            Text(
+                                                text = ap.securityLabel,
+                                                fontSize = 12.sp,
+                                                color = if (ap.securityLabel == "Aberta") StatusRed else StatusGreen
+                                            )
+                                        }
                                         Text(
-                                            text = ap.ssid,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (ap.isConnected) StatusGreen else MaterialTheme.colorScheme.onSurface
+                                            text = "Ch ${ap.channel} (${ap.frequencyMhz} MHz) • ${ap.channelWidthMhz} MHz • ~${String.format("%.1f", ap.estimatedDistanceMeters)} m",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Text(
-                                            text = "${ap.rssiDbm} dBm",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            color = sigColor
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        LinearProgressIndicator(
+                                            progress = { ((ap.rssiDbm + 100f) / 70f).coerceIn(0.05f, 1f) },
+                                            color = sigColor,
+                                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
                                         )
                                     }
-                                    Text(
-                                        text = "${ap.bssid}  •  ${ap.vendor}",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "${ap.standardLabel}  •  ${ap.securityLabel}",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "Canal ${ap.channel} (${ap.frequencyMhz} MHz) • Largura ${ap.channelWidthMhz} MHz • ~${String.format("%.1f", ap.estimatedDistanceMeters)} m",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    LinearProgressIndicator(
-                                        progress = { ((ap.rssiDbm + 100f) / 70f).coerceIn(0.05f, 1f) },
-                                        color = sigColor,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                    )
                                 }
                             }
                         }
@@ -307,20 +276,16 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 }
 
                 1 -> {
-                    // Tab 1: Connected Wi-Fi Data
                     val connected = aps.firstOrNull { it.isConnected }
                     val d = netDetails
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SignalGauge(
                             dbm = d?.rssiDbm ?: connected?.rssiDbm ?: -80,
-                            subtitle = connected?.let { "Canal ${it.channel} • ${it.channelWidthMhz} MHz" } ?: (d?.ssid ?: "--")
+                            subtitle = connected?.let { "Ch ${it.channel} • ${it.channelWidthMhz} MHz" } ?: (d?.ssid ?: "--")
                         )
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -329,7 +294,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val rows = listOf(
+                                listOf(
                                     "SSID" to (d?.ssid ?: connected?.ssid ?: "--"),
                                     "BSSID" to (d?.bssid ?: connected?.bssid ?: "--"),
                                     "Fabricante" to (d?.vendor ?: connected?.vendor ?: "--"),
@@ -338,19 +303,12 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     "Distância (FSPL)" to (connected?.let { String.format("%.2f m", it.estimatedDistanceMeters) } ?: "--"),
                                     "Velocidade" to (d?.linkSpeedMbps?.let { "$it Mbps" } ?: "--"),
                                     "IPv4" to (d?.localIpv4 ?: "--"),
-                                    "IPv6" to (d?.localIpv6 ?: "--"),
                                     "Gateway / DHCP" to "${d?.gateway ?: "--"} / ${d?.dhcpServer ?: "--"}",
-                                    "Lease DHCP" to (d?.dhcpLeaseFormatted ?: "--"),
-                                    "DNS" to (d?.dnsServers?.joinToString(", ")?.ifBlank { "--" } ?: "--"),
                                     "IP Externo" to (d?.publicIp ?: "--")
-                                )
-                                rows.forEach { (k, v) ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
+                                ).forEach { (k, v) ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(k, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(v, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(v, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                                     }
                                 }
                             }
@@ -359,51 +317,27 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 }
 
                 2 -> {
-                    // Tab 2: Channel Ratings
                     val ratings = WifiAnalyzerEngine.computeChannelRatings(aps, selectedBand)
                     val best = ratings.sortedByDescending { it.score }.take(3).joinToString(" • ") { "Ch ${it.channel}" }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         BandSelectorRow(selectedBand) { selectedBand = it }
-                        Text(
-                            text = "Melhores canais ($selectedBand): $best",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = StatusGreen
-                        )
+                        Text("Melhores canais ($selectedBand): $best", style = MaterialTheme.typography.titleMedium, color = StatusGreen)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(ratings, key = { it.channel }) { r ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Ch ${r.channel}",
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.width(64.dp),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    LinearProgressIndicator(
-                                        progress = { r.score / 10f },
-                                        color = when {
-                                            r.score >= 8 -> StatusGreen
-                                            r.score >= 5 -> StatusAmber
-                                            else -> StatusRed
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(10.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                    )
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Ch ${r.channel}", fontFamily = FontFamily.Monospace, modifier = Modifier.width(64.dp))
+                                    Box(
+                                        modifier = Modifier.weight(1f).height(11.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A2A42))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((r.score / 10f).coerceIn(0.08f, 1f))
+                                                .fillMaxHeight()
+                                                .background(Brush.horizontalGradient(listOf(StatusRed, StatusAmber, StatusGreen)))
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "${r.score}/10 (${r.apCount})",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text("${r.score}/10 (${r.apCount})", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -411,13 +345,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 }
 
                 3 -> {
-                    // Tab 3: Channel Radar
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         BandSelectorRow(selectedBand) { selectedBand = it }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -425,71 +353,36 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                         ) {
-                            WifiChannelRadarChart(
-                                accessPoints = aps,
-                                band = selectedBand,
-                                modifier = Modifier.padding(8.dp)
-                            )
+                            WifiChannelRadarChart(accessPoints = aps, band = selectedBand, modifier = Modifier.padding(10.dp))
                         }
-                        Text(
-                            text = "Redes em $selectedBand: ${aps.count { it.bandLabel == selectedBand }}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
 
                 4 -> {
-                    // Tab 4: Temporal Signal Chart
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                         ) {
-                            WifiTemporalSignalChart(
-                                series = temporalHistory.toMap(),
-                                modifier = Modifier.padding(8.dp)
-                            )
+                            WifiTemporalSignalChart(series = temporalHistory.toMap(), modifier = Modifier.padding(10.dp))
                         }
                         temporalHistory.entries.take(6).forEach { (name, vals) ->
-                            Text(
-                                text = "$name: ${vals.lastOrNull() ?: "--"} dBm",
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Text("$name: ${vals.lastOrNull() ?: "--"} dBm", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
 
                 else -> {
-                    // Tab 5: Signal Stability & Background Monitor
                     val d = netDetails
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Alerta sonoro de rastreio (Beep)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Bip proporcional (forte = rápido, fraco = lento)", style = MaterialTheme.typography.bodyMedium)
                             IconButton(onClick = { beepEnabled = !beepEnabled }) {
                                 Icon(
                                     imageVector = if (beepEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
@@ -498,29 +391,19 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 )
                             }
                         }
-
-                        SignalGauge(
-                            dbm = d?.rssiDbm ?: -80,
-                            subtitle = d?.ssid ?: "--"
-                        )
-
+                        SignalGauge(dbm = d?.rssiDbm ?: -80, subtitle = d?.ssid ?: "--")
                         Button(
                             onClick = {
                                 scope.launch {
                                     testingStability = true
-                                    stabilityResult = WifiAnalyzerEngine.runStabilityTest(
-                                        gatewayIp = d?.gateway.orEmpty(),
-                                        dhcpIp = d?.dhcpServer.orEmpty()
-                                    )
+                                    stabilityResult = WifiAnalyzerEngine.runStabilityTest(d?.gateway.orEmpty(), d?.dhcpServer.orEmpty())
                                     testingStability = false
                                 }
                             },
                             enabled = !testingStability,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(if (testingStability) "Testando estabilidade…" else "Iniciar teste de estabilidade WLAN")
-                        }
+                        ) { Text(if (testingStability) "Testando estabilidade…" else "Iniciar teste de estabilidade WLAN") }
 
                         stabilityResult?.let { st ->
                             Surface(
@@ -533,7 +416,6 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     Text("Qualidade: ${st.qualityLabel}", fontWeight = FontWeight.Bold, color = StatusGreen)
                                     Text("Gateway: ${st.gatewayLatencyMs?.let { String.format("%.2f ms", it) } ?: "N/A"}", fontFamily = FontFamily.Monospace)
                                     Text("DHCP: ${st.dhcpLatencyMs?.let { String.format("%.2f ms", it) } ?: "N/A"}", fontFamily = FontFamily.Monospace)
-                                    Text("Tarefas assíncronas: ${String.format("%.2f ms", st.asyncLatencyMs)}", fontFamily = FontFamily.Monospace)
                                 }
                             }
                         }
@@ -544,13 +426,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Detector / Notificações Wi-Fi", fontWeight = FontWeight.SemiBold)
                                     Text("Monitoramento em segundo plano", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -560,9 +436,8 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     onCheckedChange = { enable ->
                                         monitorRunning = enable
                                         val intent = Intent(context, WifiMonitorService::class.java)
-                                        if (enable) {
-                                            ContextCompat.startForegroundService(context, intent)
-                                        } else {
+                                        if (enable) ContextCompat.startForegroundService(context, intent)
+                                        else {
                                             intent.action = WifiMonitorService.ACTION_STOP
                                             context.startService(intent)
                                         }
@@ -579,16 +454,9 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
 
 @Composable
 private fun BandSelectorRow(selectedBand: String, onSelect: (String) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("2.4 GHz", "5 GHz", "6 GHz").forEach { band ->
-            FilterChip(
-                selected = selectedBand == band,
-                onClick = { onSelect(band) },
-                label = { Text(band) }
-            )
+            FilterChip(selected = selectedBand == band, onClick = { onSelect(band) }, label = { Text(band) })
         }
     }
 }

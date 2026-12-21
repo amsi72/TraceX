@@ -4,10 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -58,30 +56,16 @@ fun LanScanScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TraceXStandardTopBar(
-                title = stringResource(R.string.tool_lan_scanner),
-                onBack = onBack
-            )
-        }
+        topBar = { TraceXStandardTopBar(title = stringResource(R.string.tool_lan_scanner), onBack = onBack) }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Varredura (${foundHosts.size})") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Histórico (${history.size})") })
             }
 
             if (tab == 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
                             scope.launch {
@@ -93,9 +77,7 @@ fun LanScanScreen(
                                 val results = LanScannerEngine.scanSubnet(
                                     cidrBaseIp = baseIp,
                                     prefixLength = 24,
-                                    onProgress = { done, total ->
-                                        progress = if (total > 0) done.toFloat() / total else 0f
-                                    }
+                                    onProgress = { done, total -> progress = if (total > 0) done.toFloat() / total else 0f }
                                 )
                                 foundHosts = results
                                 lanDeviceDao.upsertAll(results.map { LanScannerEngine.toEntity(it) })
@@ -105,13 +87,9 @@ fun LanScanScreen(
                         enabled = !scanning,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (scanning) "Escaneando sub-rede…" else stringResource(R.string.action_scan))
-                    }
+                    ) { Text(if (scanning) "Escaneando sub-rede…" else stringResource(R.string.action_scan)) }
 
-                    if (scanning) {
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    }
+                    if (scanning) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(foundHosts, key = { it.ip }) { host ->
@@ -121,17 +99,15 @@ fun LanScanScreen(
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(host.ip, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                         Text("${host.latencyMs} ms", color = MaterialTheme.colorScheme.primary)
                                     }
+                                    Text("MAC: ${host.macAddress} • ${host.vendor}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                     Text(host.hostname, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (host.openPorts.isNotEmpty()) {
-                                        Text("Portas: ${host.openPorts.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                        Text("Portas: ${host.openPorts.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -139,12 +115,7 @@ fun LanScanScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LazyColumn(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(history, key = { it.macOrIp }) { dev ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -153,7 +124,7 @@ fun LanScanScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Text(dev.ip, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                Text("${dev.ip} • ${dev.macOrIp}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                                 Text("${dev.hostname} • ${dev.vendor}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
