@@ -31,7 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tracex.app.R
-import com.tracex.app.engine.AppDataUsageItem
+import com.tracex.app.engine.AppNetworkUsage
 import com.tracex.app.engine.NetStatsEngine
 import com.tracex.app.ui.components.TraceXStandardTopBar
 
@@ -39,13 +39,13 @@ import com.tracex.app.ui.components.TraceXStandardTopBar
 fun NetStatsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var wifiOnly by remember { mutableStateOf(true) }
-    var hasPerm by remember { mutableStateOf(NetStatsEngine.hasUsageStatsPermission(context)) }
-    var itemsList by remember { mutableStateOf<List<AppDataUsageItem>>(emptyList()) }
+    var hasPerm by remember { mutableStateOf(NetStatsEngine.hasUsageAccess(context)) }
+    var itemsList by remember { mutableStateOf<List<AppNetworkUsage>>(emptyList()) }
 
     LaunchedEffect(wifiOnly, hasPerm) {
-        hasPerm = NetStatsEngine.hasUsageStatsPermission(context)
+        hasPerm = NetStatsEngine.hasUsageAccess(context)
         if (hasPerm) {
-            itemsList = NetStatsEngine.loadUsageLast30Days(context, wifiOnly)
+            itemsList = NetStatsEngine.queryLast30Days(context, wifiOnly)
         }
     }
 
