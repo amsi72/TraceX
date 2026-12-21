@@ -166,7 +166,7 @@
     <string name="about_update_downloading">Baixando atualização…</string>
     <string name="about_update_error">Erro ao verificar atualizações.</string>
     <string name="about_changelog_title">Histórico de Versões</string>
-    <string name="about_changelog">v1.0 (1) - Lançamento da Fase 1: arquitetura base em Jetpack Compose, tema azul Dark/Light, suporte a Português, Inglês e Espanhol, banco Room, Backup/Restauração JSON, tela Apoiar o projeto (Pix e Mercado Pago), tela Sobre e atualizador interno via GitHub Releases.</string>
+    <string name="about_changelog">v1.0 (2) - Correção do workflow de build no GitHub Actions para leitura segura do secret KEYSTORE_BASE64 via variável de ambiente.\nv1.0 (1) - Lançamento da Fase 1: arquitetura base em Jetpack Compose, tema azul Dark/Light, suporte a Português, Inglês e Espanhol, banco Room, Backup/Restauração JSON, tela Apoiar o projeto (Pix e Mercado Pago), tela Sobre e atualizador interno via GitHub Releases.</string>
     <string name="about_made_with">Feito com ❤️ para a comunidade por</string>
     <string name="about_developer">AMSI72</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
