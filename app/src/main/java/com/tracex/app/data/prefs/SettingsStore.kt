@@ -94,4 +94,22 @@ class SettingsStore(private val context: Context) {
     suspend fun setLastAutoBackupEpochMs(epochMs: Long) {
         context.dataStore.edit { it[Keys.LAST_AUTO_BACKUP_SEC] = (epochMs / 1000L).toInt() }
     }
+
+    companion object {
+        fun getSavedLanguageSync(context: Context): String {
+            return runCatching {
+                val prefs = context.getSharedPreferences("tracex_lang_cache", Context.MODE_PRIVATE)
+                prefs.getString("lang", "pt") ?: "pt"
+            }.getOrDefault("pt")
+        }
+
+        fun saveLanguageCacheSync(context: Context, lang: String) {
+            runCatching {
+                context.getSharedPreferences("tracex_lang_cache", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("lang", lang)
+                    .apply()
+            }
+        }
+    }
 }

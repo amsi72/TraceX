@@ -1,6 +1,7 @@
 package com.tracex.app.data.backup
 
 import android.content.Context
+import android.net.Uri
 import com.tracex.app.data.db.AppDatabase
 import com.tracex.app.data.prefs.AutoBackupFrequency
 import com.tracex.app.data.prefs.SettingsStore
@@ -35,11 +36,15 @@ object AutoBackupManager {
 
         val ok = runCatching {
             val mgr = BackupRestoreManager(context, db)
-            val json = mgr.exportJson()
             val dir = File(context.filesDir, "auto_backups").apply { mkdirs() }
-            File(dir, "tracex_autobackup_latest.json").writeText(json, Charsets.UTF_8)
-            store.setLastAutoBackupEpochMs(now)
-            true
+            val target = File(dir, "tracex_autobackup_latest.json")
+            val res = mgr.exportToUri(Uri.fromFile(target))
+            if (res.isSuccess) {
+                store.setLastAutoBackupEpochMs(now)
+                true
+            } else {
+                false
+            }
         }.getOrDefault(false)
         ok
     }

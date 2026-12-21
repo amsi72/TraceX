@@ -185,9 +185,9 @@ fun AboutScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Switch(
-                    checked = settings.autoCheckUpdates,
+                    checked = settings.autoUpdateCheck,
                     onCheckedChange = { enabled ->
-                        scope.launch { settingsStore.setAutoCheckUpdates(enabled) }
+                        scope.launch { settingsStore.setAutoUpdateCheck(enabled) }
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -222,7 +222,7 @@ fun AboutScreen(
                                     statusMessage = updateErrorText
                                 }
                             }
-                            settingsStore.setLastUpdateCheckMs(System.currentTimeMillis())
+                            settingsStore.setLastUpdateCheckEpochMs(System.currentTimeMillis())
                             isChecking = false
                         }
                     },

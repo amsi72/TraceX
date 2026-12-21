@@ -43,11 +43,11 @@ class MainActivity : ComponentActivity() {
             val settings by app.settingsStore.settingsFlow.collectAsState(initial = UserSettings())
             val navController = rememberNavController()
 
-            LaunchedEffect(settings.autoCheckUpdates, settings.lastUpdateCheckMs) {
+            LaunchedEffect(settings.autoUpdateCheck, settings.lastUpdateCheckEpochMs) {
                 val now = System.currentTimeMillis()
                 val twentyFourHoursMs = 24L * 60L * 60L * 1000L
-                if (settings.autoCheckUpdates && (now - settings.lastUpdateCheckMs) >= twentyFourHoursMs) {
-                    app.settingsStore.setLastUpdateCheckMs(now)
+                if (settings.autoUpdateCheck && (now - settings.lastUpdateCheckEpochMs) >= twentyFourHoursMs) {
+                    app.settingsStore.setLastUpdateCheckEpochMs(now)
                     UpdateChecker.checkLatestRelease()
                 }
             }
@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
                     settings = settings,
                     initialRouteOverride = startRoute,
                     onLanguageChanged = { newLang ->
+                        SettingsStore.saveLanguageCacheSync(this@MainActivity, newLang)
                         recreate()
                     }
                 )
