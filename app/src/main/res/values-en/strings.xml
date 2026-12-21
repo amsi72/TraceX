@@ -166,7 +166,7 @@
     <string name="about_update_downloading">Downloading update…</string>
     <string name="about_update_error">Failed to check for updates.</string>
     <string name="about_changelog_title">Version History</string>
-    <string name="about_changelog">v1.0 (2) - Fixed GitHub Actions build workflow to safely read the KEYSTORE_BASE64 secret via environment variable.\nv1.0 (1) - Phase 1 release: Jetpack Compose base architecture, Blue Dark/Light theme, Portuguese, English and Spanish support, Room database, JSON Backup/Restore, Support the project screen (Pix and Mercado Pago), About screen and in-app GitHub Releases updater.</string>
+    <string name="about_changelog">v1.0 (3) - CI build configured with managed Gradle 8.11.1 (no ./gradlew dependency), APK artifact upload and Coil 2.7.0 dependency fix.\nv1.0 (2) - Fixed GitHub Actions build workflow to safely read the KEYSTORE_BASE64 secret via environment variable.\nv1.0 (1) - Phase 1 release: Jetpack Compose base architecture, Blue Dark/Light theme, Portuguese, English and Spanish support, Room database, JSON Backup/Restore, Support the project screen (Pix and Mercado Pago), About screen and in-app GitHub Releases updater.</string>
     <string name="about_made_with">Made with ❤️ for the community by</string>
     <string name="about_developer">AMSI72</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
