@@ -40,10 +40,10 @@ fun SignalGauge(
     modifier: Modifier = Modifier
 ) {
     val clamped = dbm.coerceIn(-100, -20)
-    val targetFraction = (clamped + 100f) / 80f
+    val targetFraction = ((clamped + 100f) / 80f).coerceIn(0.02f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
         label = "signal_gauge_needle"
     )
     val activeColor = when {
@@ -55,7 +55,7 @@ fun SignalGauge(
     Box(
         modifier = modifier
             .width(236.dp)
-            .height(162.dp),
+            .height(164.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -66,6 +66,7 @@ fun SignalGauge(
             val cx = left + arcDiameter / 2f
             val cy = top + arcDiameter / 2f
 
+            // Background track
             drawArc(
                 color = Color(0xFF1A2A42),
                 startAngle = 180f,
@@ -76,17 +77,21 @@ fun SignalGauge(
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
 
-            val gradBrush = Brush.sweepGradient(
-                0.0f to StatusRed,
-                0.45f to StatusAmber,
-                0.85f to StatusGreen,
-                1.0f to StatusGreen,
-                center = Offset(cx, cy)
+            // Dynamic gradient fill synchronized with dBm increment
+            val sweepColors = when {
+                animatedFraction < 0.35f -> listOf(StatusRed, StatusRed)
+                animatedFraction < 0.65f -> listOf(StatusRed, StatusAmber)
+                else -> listOf(StatusRed, StatusAmber, StatusGreen)
+            }
+            val gradBrush = Brush.horizontalGradient(
+                colors = sweepColors,
+                startX = left,
+                endX = left + arcDiameter
             )
             drawArc(
                 brush = gradBrush,
                 startAngle = 180f,
-                sweepAngle = 180f,
+                sweepAngle = 180f * animatedFraction,
                 useCenter = false,
                 topLeft = Offset(left, top),
                 size = Size(arcDiameter, arcDiameter),
@@ -95,7 +100,7 @@ fun SignalGauge(
 
             // Rim pointer marker outside text zone
             val angleRad = (180.0 + 180.0 * animatedFraction) * PI / 180.0
-            val rOuter = arcDiameter / 2f + stroke * 0.45f
+            val rOuter = arcDiameter / 2f + stroke * 0.48f
             val rInner = arcDiameter / 2f - stroke * 0.85f
             val outerPt = Offset(cx + (cos(angleRad) * rOuter).toFloat(), cy + (sin(angleRad) * rOuter).toFloat())
             val innerPt = Offset(cx + (cos(angleRad) * rInner).toFloat(), cy + (sin(angleRad) * rInner).toFloat())
@@ -103,12 +108,12 @@ fun SignalGauge(
                 color = Color.White,
                 start = innerPt,
                 end = outerPt,
-                strokeWidth = 4.dp.toPx(),
+                strokeWidth = 3.5.dp.toPx(),
                 cap = StrokeCap.Round
             )
             drawCircle(
-                color = Color(0xFF4FC3F7),
-                radius = 6.dp.toPx(),
+                color = activeColor,
+                radius = 5.5.dp.toPx(),
                 center = outerPt
             )
         }

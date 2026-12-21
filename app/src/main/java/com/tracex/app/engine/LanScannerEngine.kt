@@ -58,17 +58,15 @@ object LanScannerEngine {
             }.awaitAll()
         }
 
-        val arpMap = readArpCache()
-        val enriched = found.map { h ->
-            val mac = arpMap[h.ip] ?: "--"
-            val vendor = if (mac != "--") OuiLookup.lookupVendor(mac) else "Desconhecido"
+        val arpMap = readArpAndNeighCache()
+        found.map { h ->
+            val mac = arpMap[h.ip] ?: "Restrito (Android 10+)"
+            val vendor = if (mac.contains(":")) OuiLookup.lookupVendor(mac) else "Desconhecido"
             h.copy(macAddress = mac, vendor = vendor)
         }.sortedBy { ipToLong(it.ip) }
-
-        enriched
     }
 
-    private fun readArpCache(): Map<String, String> {
+    private fun readArpAndNeighCache(): Map<String, String> {
         val map = mutableMapOf<String, String>()
         runCatching {
             val arpFile = File("/proc/net/arp")
@@ -78,10 +76,22 @@ object LanScannerEngine {
                     if (cols.size >= 4) {
                         val ip = cols[0]
                         val mac = cols[3].uppercase()
-                        if (mac != "00:00:00:00:00:00" && mac.length == 17) {
-                            map[ip] = mac
-                        }
+                        if (mac != "00:00:00:00:00:00" && mac.length == 17) map[ip] = mac
                     }
+                }
+            }
+        }
+        if (map.isEmpty()) {
+            runCatching {
+                val proc = ProcessBuilder("ip", "neigh", "show").redirectErrorStream(true).start()
+                val out = proc.inputStream.bufferedReader().readText()
+                proc.waitFor()
+                val macRegex = Regex("""([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}""")
+                val ipRegex = Regex("""(\d{1,3}\.){3}\d{1,3}""")
+                out.lineSequence().forEach { line ->
+                    val ip = ipRegex.find(line)?.value
+                    val mac = macRegex.find(line)?.value?.uppercase()
+                    if (ip != null && mac != null && mac != "00:00:00:00:00:00") map[ip] = mac
                 }
             }
         }
@@ -118,7 +128,7 @@ object LanScannerEngine {
     }
 
     fun toEntity(host: LanHostResult): LanDeviceEntity = LanDeviceEntity(
-        macOrIp = if (host.macAddress != "--") host.macAddress else host.ip,
+        macOrIp = if (host.macAddress.contains(":")) host.macAddress else host.ip,
         ip = host.ip,
         hostname = host.hostname,
         vendor = host.vendor,

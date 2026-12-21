@@ -1,18 +1,19 @@
 package com.tracex.app.ui.network
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.location.LocationManager
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,8 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -42,11 +43,24 @@ import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+
+@SuppressLint("MissingPermission")
+private fun readLastKnownGeoPoint(context: Context): GeoPoint {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    val loc = runCatching {
+        lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            ?: lm?.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+    }.getOrNull()
+    return if (loc != null) GeoPoint(loc.latitude, loc.longitude) else GeoPoint(-15.7942, -47.8822)
+}
 
 @Composable
 fun MobileInfraScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var details by remember { mutableStateOf<NetworkDetailsModel?>(null) }
+    val userPoint = remember { readLastKnownGeoPoint(context) }
 
     LaunchedEffect(Unit) { details = NetworkInfoEngine.loadDetails(context) }
 
@@ -54,19 +68,47 @@ fun MobileInfraScreen(onBack: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { TraceXStandardTopBar(title = stringResource(R.string.tool_mobile_infra), onBack = onBack) }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    Configuration.getInstance().userAgentValue = "TraceX/1.2"
+                    MapView(ctx).apply {
+                        setTileSource(TileSourceFactory.MAPNIK)
+                        setMultiTouchControls(true)
+                        controller.setZoom(15.0)
+                        controller.setCenter(userPoint)
+                        val m = Marker(this).apply {
+                            position = userPoint
+                            title = "Sua localização atual (GPS)"
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        }
+                        overlays.add(m)
+                    }
+                }
+            )
+
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Infraestrutura Celular & Satélite (RMF)", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Acompanhe todos os chips (SIM/eSIM), células, PCI, EARFCN/NRARFCN e referência de cobertura.", style = MaterialTheme.typography.bodySmall)
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val firstSim = details?.simCards?.firstOrNull()
+                    if (firstSim != null) {
+                        Text("SIM ${firstSim.slotIndex} • ${firstSim.carrierName} (${firstSim.networkType})", fontWeight = FontWeight.Bold, color = StatusGreen)
+                        Text(
+                            "dBm: ${firstSim.dbm ?: "--"} • Cell ID: ${firstSim.cellId} • PCI: ${firstSim.pci}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text("Mapa RMF — Foco GPS local", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
@@ -75,7 +117,7 @@ fun MobileInfraScreen(onBack: () -> Unit) {
                                 }
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Abrir RMF Web") }
+                        ) { Text("RMF Web") }
                         OutlinedButton(
                             onClick = {
                                 runCatching {
@@ -84,39 +126,6 @@ fun MobileInfraScreen(onBack: () -> Unit) {
                             },
                             modifier = Modifier.weight(1f)
                         ) { Text("OpenCelliD") }
-                    }
-                }
-            }
-
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(14.dp)),
-                factory = { ctx ->
-                    Configuration.getInstance().userAgentValue = "TraceX/1.2"
-                    MapView(ctx).apply {
-                        setTileSource(TileSourceFactory.MAPNIK)
-                        setMultiTouchControls(true)
-                        controller.setZoom(12.0)
-                        controller.setCenter(GeoPoint(-15.7942, -47.8822))
-                    }
-                }
-            )
-
-            val sims = details?.simCards.orEmpty()
-            if (sims.isEmpty()) {
-                Text("Nenhum chip/telemetria celular detectado no momento.", style = MaterialTheme.typography.bodySmall)
-            } else {
-                sims.forEach { sim ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.5f))
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("SIM ${sim.slotIndex} — ${sim.carrierName} (${sim.networkType})", fontWeight = FontWeight.Bold, color = StatusGreen)
-                            Text("Sinal: ${sim.dbm?.let { "$it dBm" } ?: "--"} • RSRQ: ${sim.rsrqDb?.let { "$it dB" } ?: "--"}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                            Text("Cell ID: ${sim.cellId} • PCI: ${sim.pci} • ARFCN: ${sim.earfcn}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                        }
                     }
                 }
             }

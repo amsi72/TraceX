@@ -132,20 +132,22 @@ data class ToolEntry(
 )
 
 private val categoryAccents = listOf(
-    Color(0xFF4FC3F7), // 0: Wi-Fi & Diagnóstico
-    Color(0xFF26A69A), // 1: Rede & DNS
-    Color(0xFFFFB300), // 2: Velocidade & Stats
-    Color(0xFFCE93D8), // 3: Acesso Remoto
-    Color(0xFF66BB6A), // 4: Utilitários Dev
-    Color(0xFF90CAF9)  // 5: Sistema
+    Color(0xFF4FC3F7),
+    Color(0xFF26A69A),
+    Color(0xFFFFB300),
+    Color(0xFFCE93D8),
+    Color(0xFF66BB6A),
+    Color(0xFF90CAF9)
 )
 
 private data class LiveNetworkSnapshot(
     val isOnline: Boolean,
     val isWifi: Boolean,
+    val ssid: String,
     val localIp: String,
     val rssiDbm: Int?,
-    val linkSpeedMbps: Int?
+    val linkSpeedMbps: Int?,
+    val frequencyMhz: Int?
 )
 
 private fun readNetworkSnapshot(context: Context): LiveNetworkSnapshot {
@@ -157,19 +159,23 @@ private fun readNetworkSnapshot(context: Context): LiveNetworkSnapshot {
         val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val linkProps = if (activeNetwork != null) cm.getLinkProperties(activeNetwork) else null
         val localIp = linkProps?.linkAddresses?.mapNotNull { it.address }?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress ?: "--"
+        var ssid = "--"
         var rssi: Int? = null
         var speed: Int? = null
+        var freq: Int? = null
         if (isWifi) {
             val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             @Suppress("DEPRECATION")
             val info = wm?.connectionInfo
             if (info != null && info.rssi > -120) {
+                ssid = info.ssid?.removeSurrounding("\"")?.ifBlank { "Wi-Fi" } ?: "Wi-Fi"
                 rssi = info.rssi
                 speed = info.linkSpeed.takeIf { it > 0 }
+                freq = info.frequency.takeIf { it > 0 }
             }
         }
-        LiveNetworkSnapshot(isOnline, isWifi, localIp, rssi, speed)
-    }.getOrElse { LiveNetworkSnapshot(false, false, "--", null, null) }
+        LiveNetworkSnapshot(isOnline, isWifi, ssid, localIp, rssi, speed, freq)
+    }.getOrElse { LiveNetworkSnapshot(false, false, "--", "--", null, null, null) }
 }
 
 @Composable
@@ -185,7 +191,7 @@ fun HomeScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var panelMode by remember { mutableIntStateOf(0) } // 0: Tempo real, 1: Testes ativos, 2: Dados passivos
+    var panelMode by remember { mutableIntStateOf(0) }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -255,24 +261,24 @@ fun HomeScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(305.dp).fillMaxHeight(), drawerContainerColor = MaterialTheme.colorScheme.surface) {
+            ModalDrawerSheet(modifier = Modifier.width(300.dp).fillMaxHeight(), drawerContainerColor = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Image(painter = painterResource(R.drawable.ic_about_logo), contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
+                        Image(painter = painterResource(R.drawable.ic_about_logo), contentDescription = null, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(stringResource(R.string.about_version_format, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                     Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                         categoryTitles.forEachIndexed { catIdx, titleRes ->
                             val isExpanded = expandedDrawerCategories[catIdx] == true
                             val itemsInCat = allTools.filter { it.categoryIndex == catIdx }
                             val accent = categoryAccents[catIdx]
                             Row(
-                                modifier = Modifier.fillMaxWidth().clickable { expandedDrawerCategories[catIdx] = !isExpanded }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { expandedDrawerCategories[catIdx] = !isExpanded }.padding(horizontal = 16.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(categoryIcons[catIdx], contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
@@ -297,7 +303,6 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 14.dp))
                         }
                     }
                 }
@@ -309,11 +314,11 @@ fun HomeScreen(
             topBar = {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                        Row(modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu_drawer), tint = MaterialTheme.colorScheme.primary)
                             }
-                            Image(painter = painterResource(R.drawable.ic_about_logo), contentDescription = null, modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)))
+                            Image(painter = painterResource(R.drawable.ic_about_logo), contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)))
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             IconButton(onClick = { searchVisible = !searchVisible }) {
@@ -329,7 +334,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                     }
                 }
             },
@@ -342,11 +347,6 @@ fun HomeScreen(
                 }
             }
         ) { innerPadding ->
-            val filteredCategories = when (selectedTab) {
-                2 -> listOf(1, 2, 3, 4)
-                3 -> listOf(5)
-                else -> listOf(0, 1, 2, 3, 4, 5)
-            }
             val queryLower = searchQuery.trim().lowercase()
 
             LazyColumn(
@@ -370,21 +370,45 @@ fun HomeScreen(
 
                 if (selectedTab == 0 && queryLower.isBlank()) {
                     item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = panelMode == 0, onClick = { panelMode = 0 }, leadingIcon = { Icon(Icons.Default.Timeline, null, Modifier.size(16.dp)) }, label = { Text(stringResource(R.string.panel_realtime)) })
-                            FilterChip(selected = panelMode == 1, onClick = { panelMode = 1 }, leadingIcon = { Icon(Icons.Default.PlayCircle, null, Modifier.size(16.dp)) }, label = { Text(stringResource(R.string.panel_active)) })
-                            FilterChip(selected = panelMode == 2, onClick = { panelMode = 2 }, leadingIcon = { Icon(Icons.Default.CellTower, null, Modifier.size(16.dp)) }, label = { Text(stringResource(R.string.panel_passive)) })
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = panelMode == 0,
+                                onClick = { panelMode = 0 },
+                                leadingIcon = { Icon(Icons.Default.Timeline, null, Modifier.size(16.dp)) },
+                                label = { Text(stringResource(R.string.panel_realtime), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = panelMode == 1,
+                                onClick = { panelMode = 1 },
+                                leadingIcon = { Icon(Icons.Default.PlayCircle, null, Modifier.size(16.dp)) },
+                                label = { Text(stringResource(R.string.panel_active), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = panelMode == 2,
+                                onClick = { panelMode = 2 },
+                                leadingIcon = { Icon(Icons.Default.CellTower, null, Modifier.size(16.dp)) },
+                                label = { Text(stringResource(R.string.panel_passive), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
+
+                    // Each panelMode shows genuinely distinct, non-redundant content
                     item {
-                        RealtimeStatusGrid(
-                            snapshot = snapshot,
-                            onOpenWifi = { onNavigate(Routes.WIFI_ANALYZER) },
-                            onOpenDetails = { onNavigate(Routes.NETWORK_DETAILS) },
-                            onOpenMobileInfra = { onNavigate(Routes.MOBILE_INFRA) }
-                        )
+                        when (panelMode) {
+                            0 -> RealtimeDashboardCard(snapshot = snapshot, onOpenWifi = { onNavigate(Routes.WIFI_ANALYZER) })
+                            1 -> ActiveTestsPanel(onNavigate = onNavigate)
+                            else -> PassiveDataPanel(snapshot = snapshot, onNavigate = onNavigate)
+                        }
                     }
-                    item { QuickTestsRow(onNavigate = onNavigate) }
+                }
+
+                val filteredCategories = when (selectedTab) {
+                    2 -> listOf(1, 2, 3, 4)
+                    3 -> listOf(5)
+                    else -> if (queryLower.isNotBlank()) listOf(0, 1, 2, 3, 4, 5) else emptyList()
                 }
 
                 filteredCategories.forEach { catIdx ->
@@ -398,7 +422,7 @@ fun HomeScreen(
                     if (itemsInCat.isNotEmpty()) {
                         val accent = categoryAccents[catIdx]
                         item(key = "cat_$catIdx") {
-                            Text(stringResource(categoryTitles[catIdx]), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+                            Text(stringResource(categoryTitles[catIdx]), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent, modifier = Modifier.padding(top = 4.dp))
                         }
                         val pairs = itemsInCat.chunked(2)
                         items(pairs.size, key = { idx -> "row_${catIdx}_$idx" }) { rowIdx ->
@@ -407,6 +431,37 @@ fun HomeScreen(
                                 pair.forEach { entry -> ToolGridCard(entry, accent, Modifier.weight(1f)) { onNavigate(entry.route) } }
                                 if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
+                        }
+                    }
+                }
+
+                if (selectedTab == 0 && queryLower.isBlank()) {
+                    item {
+                        Text(
+                            text = "Acesso rápido (sem duplicações)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    val cleanHomeShortcuts = allTools.filter {
+                        it.route in setOf(
+                            Routes.NETWORK_DETAILS,
+                            Routes.MOBILE_INFRA,
+                            Routes.LAN_SCANNER,
+                            Routes.DNS_LOOKUP,
+                            Routes.NET_STATS,
+                            Routes.URL_SHORTENER
+                        )
+                    }
+                    val pairs = cleanHomeShortcuts.chunked(2)
+                    items(pairs.size, key = { "home_sc_$it" }) { idx ->
+                        val pair = pairs[idx]
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { entry ->
+                                ToolGridCard(entry, categoryAccents[entry.categoryIndex], Modifier.weight(1f)) { onNavigate(entry.route) }
+                            }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -443,118 +498,106 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RealtimeStatusGrid(
-    snapshot: LiveNetworkSnapshot,
-    onOpenWifi: () -> Unit,
-    onOpenDetails: () -> Unit,
-    onOpenMobileInfra: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Surface(
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenWifi),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.6f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (snapshot.isWifi) stringResource(R.string.status_wifi) else stringResource(R.string.status_mobile), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF4FC3F7))
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (snapshot.isOnline) StatusGreen else StatusRed))
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val rssi = snapshot.rssiDbm ?: -65
-                    val progress = ((rssi + 100f) / 70f).coerceIn(0.08f, 1f)
-                    Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stroke = 9.dp.toPx()
-                            val pad = stroke / 2f
-                            val sz = Size(size.width - stroke, size.height - stroke)
-                            drawArc(color = Color(0xFF1E324F), startAngle = 140f, sweepAngle = 260f, useCenter = false, topLeft = Offset(pad, pad), size = sz, style = Stroke(stroke, cap = StrokeCap.Round))
-                            drawArc(
-                                brush = Brush.sweepGradient(listOf(StatusRed, StatusAmber, StatusGreen)),
-                                startAngle = 140f,
-                                sweepAngle = 260f * progress,
-                                useCenter = false,
-                                topLeft = Offset(pad, pad),
-                                size = sz,
-                                style = Stroke(stroke, cap = StrokeCap.Round)
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (snapshot.rssiDbm != null) "${snapshot.rssiDbm}" else "--", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Text(if (snapshot.linkSpeedMbps != null) "${snapshot.linkSpeedMbps} Mbps" else stringResource(R.string.status_signal), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            Surface(
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenDetails),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.6f))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (snapshot.isOnline) stringResource(R.string.status_online) else stringResource(R.string.status_offline), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (snapshot.isOnline) StatusGreen else StatusRed)
-                    Text(stringResource(R.string.status_local_ip), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(snapshot.localIp, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.tool_network_details), style = MaterialTheme.typography.bodySmall, color = StatusGreen)
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = StatusGreen, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-        }
-
-        // Clickable RMF / Mobile Networks card
-        Surface(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpenMobileInfra),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, Color(0xFFCE93D8).copy(alpha = 0.65f))
+private fun RealtimeDashboardCard(snapshot: LiveNetworkSnapshot, onOpenWifi: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenWifi),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Default.CellTower, contentDescription = null, tint = Color(0xFFCE93D8))
-                    Column {
-                        Text(stringResource(R.string.tool_mobile_infra), fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.tool_mobile_infra_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+            val rssi = snapshot.rssiDbm ?: -68
+            val progress = ((rssi + 100f) / 70f).coerceIn(0.08f, 1f)
+            Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stroke = 9.dp.toPx()
+                    val pad = stroke / 2f
+                    val sz = Size(size.width - stroke, size.height - stroke)
+                    drawArc(color = Color(0xFF1E324F), startAngle = 140f, sweepAngle = 260f, useCenter = false, topLeft = Offset(pad, pad), size = sz, style = Stroke(stroke, cap = StrokeCap.Round))
+                    drawArc(
+                        brush = Brush.horizontalGradient(listOf(StatusRed, StatusAmber, StatusGreen)),
+                        startAngle = 140f,
+                        sweepAngle = 260f * progress,
+                        useCenter = false,
+                        topLeft = Offset(pad, pad),
+                        size = sz,
+                        style = Stroke(stroke, cap = StrokeCap.Round)
+                    )
                 }
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCE93D8))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (snapshot.rssiDbm != null) "${snapshot.rssiDbm}" else "--", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("dBm", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (snapshot.isOnline) StatusGreen else StatusRed))
+                    Text(if (snapshot.isWifi) snapshot.ssid else stringResource(R.string.status_mobile), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("IP local: ${snapshot.localIp}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text("Link: ${snapshot.linkSpeedMbps?.let { "$it Mbps" } ?: "--"} • ${snapshot.frequencyMhz?.let { "$it MHz" } ?: "--"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Toque para abrir o Analisador Wi-Fi completo", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
 }
 
 @Composable
-private fun QuickTestsRow(onNavigate: (String) -> Unit) {
-    val quickItems = listOf(
-        Triple(Routes.SPEED_TEST, R.string.tool_speed_test, Icons.Default.Speed),
-        Triple(Routes.PING, R.string.tool_ping, Icons.Default.NetworkCheck),
-        Triple(Routes.WIFI_ANALYZER, R.string.tool_wifi_analyzer, Icons.Default.Wifi),
-        Triple(Routes.TRACEROUTE, R.string.tool_traceroute, Icons.Default.Public)
+private fun ActiveTestsPanel(onNavigate: (String) -> Unit) {
+    val activeItems = listOf(
+        Triple(Routes.SPEED_TEST, "Velocidade", Icons.Default.Speed),
+        Triple(Routes.PING, "Ping", Icons.Default.NetworkCheck),
+        Triple(Routes.VISUAL_PING, "Visual Ping", Icons.Default.Timeline),
+        Triple(Routes.TRACEROUTE, "Traceroute", Icons.Default.Public)
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.quick_tests_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            quickItems.forEachIndexed { idx, (route, titleRes, icon) ->
-                val accent = categoryAccents[idx % categoryAccents.size]
-                Surface(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onNavigate(route) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(stringResource(titleRes), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        activeItems.chunked(2).forEach { pair ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEachIndexed { idx, (route, title, icon) ->
+                    val accent = categoryAccents[(idx + 1) % categoryAccents.size]
+                    Surface(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onNavigate(route) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+                    ) {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(icon, contentDescription = null, tint = accent)
+                            Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassiveDataPanel(snapshot: LiveNetworkSnapshot, onNavigate: (String) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, Color(0xFF90CAF9).copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Resumo passivo do dispositivo", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text("Status: ${if (snapshot.isOnline) "Conectado" else "Offline"} • Interface: ${if (snapshot.isWifi) "Wi-Fi" else "Dados móveis"}", style = MaterialTheme.typography.bodySmall)
+            Text("IPv4 ativo: ${snapshot.localIp}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onNavigate(Routes.BACKUP_RESTORE) },
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) { Text("Backup JSON", fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(10.dp)) }
+                Surface(
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onNavigate(Routes.NET_STATS) },
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) { Text("Uso de dados", fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(10.dp)) }
             }
         }
     }
@@ -566,7 +609,7 @@ private fun ToolGridCard(entry: ToolEntry, accent: Color, modifier: Modifier = M
         modifier = modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f))
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
