@@ -16,6 +16,12 @@ val DarkOutline = Color(0xFF263B59)
 val DarkOnBackground = Color(0xFFEAF2FC)
 val DarkOnSurfaceVariant = Color(0xFF9FB4CE)
 
+// AMOLED Surfaces (Pure Black)
+val AmoledBackground = Color(0xFF000000)
+val AmoledSurface = Color(0xFF0A0F18)
+val AmoledSurfaceVariant = Color(0xFF121C2B)
+val AmoledOutline = Color(0xFF1E2F47)
+
 // Light Surfaces
 val LightBackground = Color(0xFFF4F8FD)
 val LightSurface = Color(0xFFFFFFFF)

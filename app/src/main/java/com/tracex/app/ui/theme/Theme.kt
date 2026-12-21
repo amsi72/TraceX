@@ -29,6 +29,23 @@ private val DarkColors = darkColorScheme(
     onError = Color.White
 )
 
+private val AmoledColors = darkColorScheme(
+    primary = BluePrimaryDark,
+    onPrimary = Color(0xFF041C2C),
+    secondary = BlueSecondaryDark,
+    onSecondary = Color(0xFF041C2C),
+    tertiary = StatusGreen,
+    background = AmoledBackground,
+    onBackground = DarkOnBackground,
+    surface = AmoledSurface,
+    onSurface = DarkOnBackground,
+    surfaceVariant = AmoledSurfaceVariant,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    outline = AmoledOutline,
+    error = StatusRed,
+    onError = Color.White
+)
+
 private val LightColors = lightColorScheme(
     primary = BluePrimaryLight,
     onPrimary = Color.White,
@@ -51,20 +68,27 @@ fun TraceXTheme(
     themeMode: String = "dark",
     content: @Composable () -> Unit
 ) {
+    val isAmoled = themeMode == "amoled"
     val useDarkTheme = when (themeMode) {
         "light" -> false
         "system" -> isSystemInDarkTheme()
         else -> true
     }
 
-    val colorScheme = if (useDarkTheme) DarkColors else LightColors
+    val colorScheme = when {
+        isAmoled -> AmoledColors
+        useDarkTheme -> DarkColors
+        else -> LightColors
+    }
     val view = LocalView.current
 
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                window.statusBarColor = colorScheme.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.statusBarColor = colorScheme.surface.toArgb()
+                @Suppress("DEPRECATION")
                 window.navigationBarColor = colorScheme.background.toArgb()
                 val insetsController = WindowCompat.getInsetsController(window, view)
                 insetsController.isAppearanceLightStatusBars = !useDarkTheme

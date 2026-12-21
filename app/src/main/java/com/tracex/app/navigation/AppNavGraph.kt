@@ -1,35 +1,39 @@
 package com.tracex.app.navigation
 
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.tracex.app.R
 import com.tracex.app.TraceXApp
 import com.tracex.app.data.backup.BackupRestoreManager
 import com.tracex.app.data.prefs.UserSettings
-import com.tracex.app.ui.components.TraceXStandardTopBar
+import com.tracex.app.ui.dev.Base64CodecScreen
+import com.tracex.app.ui.dev.HashGeneratorScreen
+import com.tracex.app.ui.dev.HexCodecScreen
+import com.tracex.app.ui.dev.PasswordGeneratorScreen
+import com.tracex.app.ui.dev.UrlCodecScreen
+import com.tracex.app.ui.dev.UuidGeneratorScreen
 import com.tracex.app.ui.home.HomeScreen
+import com.tracex.app.ui.network.BonjourScanScreen
+import com.tracex.app.ui.network.HostIpConverterScreen
+import com.tracex.app.ui.network.IpLookupScreen
+import com.tracex.app.ui.network.LanScanScreen
+import com.tracex.app.ui.network.MacLookupScreen
+import com.tracex.app.ui.network.NetworkDetailsScreen
+import com.tracex.app.ui.network.RouterConfigScreen
+import com.tracex.app.ui.network.SubnetScanScreen
+import com.tracex.app.ui.network.UpnpScanScreen
+import com.tracex.app.ui.network.WifiAnalyzeScreen
+import com.tracex.app.ui.remote.FtpClientScreen
+import com.tracex.app.ui.remote.FtpServerScreen
+import com.tracex.app.ui.remote.SshScreen
+import com.tracex.app.ui.remote.TelnetScreen
+import com.tracex.app.ui.remote.WolScreen
 import com.tracex.app.ui.system.AboutScreen
 import com.tracex.app.ui.system.BackupRestoreScreen
 import com.tracex.app.ui.system.DocumentationScreen
@@ -39,6 +43,21 @@ import com.tracex.app.ui.system.PolicyWebViewScreen
 import com.tracex.app.ui.system.SettingsScreen
 import com.tracex.app.ui.system.ShortcutManagerScreen
 import com.tracex.app.ui.system.SupportScreen
+import com.tracex.app.ui.tools.DmarcLookupScreen
+import com.tracex.app.ui.tools.DnsAuditScreen
+import com.tracex.app.ui.tools.DnsChangerScreen
+import com.tracex.app.ui.tools.DnsLookupScreen
+import com.tracex.app.ui.tools.DnsPropagationScreen
+import com.tracex.app.ui.tools.IpCalcScreen
+import com.tracex.app.ui.tools.Iperf3Screen
+import com.tracex.app.ui.tools.NetStatsScreen
+import com.tracex.app.ui.tools.PingScreen
+import com.tracex.app.ui.tools.PortScanScreen
+import com.tracex.app.ui.tools.SpeedTestScreen
+import com.tracex.app.ui.tools.TracerouteScreen
+import com.tracex.app.ui.tools.VisualPingScreen
+import com.tracex.app.ui.tools.WebCrawlerScreen
+import com.tracex.app.ui.tools.WhoisScreen
 
 object Routes {
     const val HOME = "home"
@@ -130,10 +149,8 @@ fun AppNavGraph(
             )
         }
 
-        // Phase 1 - System Screens
-        composable(Routes.SUPPORT) {
-            SupportScreen(onClose = { navController.popBackStack() })
-        }
+        // Phase 1 - System
+        composable(Routes.SUPPORT) { SupportScreen(onClose = { navController.popBackStack() }) }
         composable(Routes.ABOUT) {
             AboutScreen(
                 settings = settings,
@@ -151,124 +168,69 @@ fun AppNavGraph(
             )
         }
         composable(Routes.FAVORITES) {
-            FavoriteHostsScreen(
-                dao = app.database.favoriteHostDao(),
-                onBack = { navController.popBackStack() }
-            )
+            FavoriteHostsScreen(dao = app.database.favoriteHostDao(), onBack = { navController.popBackStack() })
         }
-        composable(Routes.SHORTCUTS) {
-            ShortcutManagerScreen(onBack = { navController.popBackStack() })
-        }
+        composable(Routes.SHORTCUTS) { ShortcutManagerScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.BACKUP_RESTORE) {
-            BackupRestoreScreen(
-                manager = backupManager,
-                onBack = { navController.popBackStack() }
-            )
+            BackupRestoreScreen(manager = backupManager, onBack = { navController.popBackStack() })
         }
-        composable(Routes.DOCUMENTATION) {
-            DocumentationScreen(onBack = { navController.popBackStack() })
-        }
-        composable(Routes.LICENSES) {
-            LicensesScreen(onBack = { navController.popBackStack() })
-        }
+        composable(Routes.DOCUMENTATION) { DocumentationScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.LICENSES) { LicensesScreen(onBack = { navController.popBackStack() }) }
         composable(
             route = Routes.POLICY_WEBVIEW,
             arguments = listOf(navArgument("url") { type = NavType.StringType; defaultValue = "https://github.com/amsi72/TraceX/blob/main/PRIVACY.md" })
         ) { backStackEntry ->
             val url = backStackEntry.arguments?.getString("url")
                 ?: "https://github.com/amsi72/TraceX/blob/main/PRIVACY.md"
-            PolicyWebViewScreen(
-                url = url,
-                onBack = { navController.popBackStack() }
-            )
+            PolicyWebViewScreen(url = url, onBack = { navController.popBackStack() })
         }
 
-        // Phase 2..5 Route Placeholders (replaced cleanly in each subsequent phase)
-        val upcomingRoutes = listOf(
-            Triple(Routes.NETWORK_DETAILS, R.string.tool_network_details, "Fase 2"),
-            Triple(Routes.WIFI_ANALYZER, R.string.tool_wifi_analyzer, "Fase 2"),
-            Triple(Routes.LAN_SCANNER, R.string.tool_lan_scanner, "Fase 2"),
-            Triple(Routes.SUBNET_SCANNER, R.string.tool_subnet_scanner, "Fase 2"),
-            Triple(Routes.UPNP_SCAN, R.string.tool_upnp, "Fase 2"),
-            Triple(Routes.BONJOUR_SCAN, R.string.tool_bonjour, "Fase 2"),
-            Triple(Routes.ROUTER_CONFIG, R.string.tool_router_config, "Fase 2"),
-            Triple(Routes.IP_LOOKUP, R.string.tool_ip_lookup, "Fase 2"),
-            Triple(Routes.MAC_LOOKUP, R.string.tool_mac_lookup, "Fase 2"),
-            Triple(Routes.HOST_CONVERTER, R.string.tool_host_converter, "Fase 2"),
-            Triple(Routes.PING, R.string.tool_ping, "Fase 3"),
-            Triple(Routes.VISUAL_PING, R.string.tool_visual_ping, "Fase 3"),
-            Triple(Routes.TRACEROUTE, R.string.tool_traceroute, "Fase 3"),
-            Triple(Routes.DNS_LOOKUP, R.string.tool_dns_lookup, "Fase 3"),
-            Triple(Routes.DNS_AUDIT, R.string.tool_dns_audit, "Fase 3"),
-            Triple(Routes.DMARC_LOOKUP, R.string.tool_dmarc, "Fase 3"),
-            Triple(Routes.DNS_PROPAGATION, R.string.tool_dns_propagation, "Fase 3"),
-            Triple(Routes.DNS_CHANGER, R.string.tool_dns_changer, "Fase 3"),
-            Triple(Routes.WEB_CRAWLER, R.string.tool_web_crawler, "Fase 3"),
-            Triple(Routes.WHOIS, R.string.tool_whois, "Fase 3"),
-            Triple(Routes.PORT_SCANNER, R.string.tool_port_scanner, "Fase 3"),
-            Triple(Routes.IP_CALC, R.string.tool_ip_calc, "Fase 3"),
-            Triple(Routes.SPEED_TEST, R.string.tool_speed_test, "Fase 3"),
-            Triple(Routes.IPERF3, R.string.tool_iperf3, "Fase 3"),
-            Triple(Routes.NET_STATS, R.string.tool_net_stats, "Fase 3"),
-            Triple(Routes.WOL, R.string.tool_wol, "Fase 4"),
-            Triple(Routes.SSH, R.string.tool_ssh, "Fase 4"),
-            Triple(Routes.TELNET, R.string.tool_telnet, "Fase 4"),
-            Triple(Routes.FTP_CLIENT, R.string.tool_ftp_client, "Fase 4"),
-            Triple(Routes.FTP_SERVER, R.string.tool_ftp_server, "Fase 4"),
-            Triple(Routes.URL_CODEC, R.string.tool_url_codec, "Fase 5"),
-            Triple(Routes.BASE64_CODEC, R.string.tool_base64, "Fase 5"),
-            Triple(Routes.HEX_CODEC, R.string.tool_hex, "Fase 5"),
-            Triple(Routes.HASH_GEN, R.string.tool_hash, "Fase 5"),
-            Triple(Routes.UUID_GEN, R.string.tool_uuid, "Fase 5"),
-            Triple(Routes.PASSWORD_GEN, R.string.tool_password, "Fase 5")
-        )
+        // Phase 2 - Local Diagnostics & Wi-Fi 360
+        composable(Routes.NETWORK_DETAILS) { NetworkDetailsScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.WIFI_ANALYZER) { WifiAnalyzeScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.LAN_SCANNER) {
+            LanScanScreen(lanDeviceDao = app.database.lanDeviceDao(), onBack = { navController.popBackStack() })
+        }
+        composable(Routes.SUBNET_SCANNER) { SubnetScanScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.UPNP_SCAN) { UpnpScanScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.BONJOUR_SCAN) { BonjourScanScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.ROUTER_CONFIG) { RouterConfigScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.IP_LOOKUP) { IpLookupScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.MAC_LOOKUP) { MacLookupScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.HOST_CONVERTER) { HostIpConverterScreen(onBack = { navController.popBackStack() }) }
 
-        upcomingRoutes.forEach { (route, titleRes, phaseLabel) ->
-            composable(route) {
-                PhasePendingScreen(
-                    title = stringResource(titleRes),
-                    phaseLabel = phaseLabel,
-                    onBack = { navController.popBackStack() }
-                )
-            }
+        // Phase 3 - Network Tools, DNS & Speed
+        composable(Routes.PING) { PingScreen(settings = settings, onBack = { navController.popBackStack() }) }
+        composable(Routes.VISUAL_PING) { VisualPingScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.TRACEROUTE) { TracerouteScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.DNS_LOOKUP) { DnsLookupScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.DNS_AUDIT) { DnsAuditScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.DMARC_LOOKUP) { DmarcLookupScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.DNS_PROPAGATION) { DnsPropagationScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.DNS_CHANGER) { DnsChangerScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.WEB_CRAWLER) { WebCrawlerScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.WHOIS) { WhoisScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.PORT_SCANNER) { PortScanScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.IP_CALC) { IpCalcScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.SPEED_TEST) {
+            SpeedTestScreen(speedRecordDao = app.database.speedRecordDao(), onBack = { navController.popBackStack() })
         }
-    }
-}
+        composable(Routes.IPERF3) { Iperf3Screen(onBack = { navController.popBackStack() }) }
+        composable(Routes.NET_STATS) { NetStatsScreen(onBack = { navController.popBackStack() }) }
 
-@Composable
-private fun PhasePendingScreen(
-    title: String,
-    phaseLabel: String,
-    onBack: () -> Unit
-) {
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TraceXStandardTopBar(title = title, onBack = onBack)
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = stringResource(R.string.phase_pending_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.phase_pending_desc, phaseLabel),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
+        // Phase 4 - Remote Access
+        composable(Routes.WOL) { WolScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.SSH) { SshScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.TELNET) { TelnetScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.FTP_CLIENT) { FtpClientScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.FTP_SERVER) { FtpServerScreen(onBack = { navController.popBackStack() }) }
+
+        // Phase 5 - Dev Utilities
+        composable(Routes.URL_CODEC) { UrlCodecScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.BASE64_CODEC) { Base64CodecScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.HEX_CODEC) { HexCodecScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.HASH_GEN) { HashGeneratorScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.UUID_GEN) { UuidGeneratorScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.PASSWORD_GEN) { PasswordGeneratorScreen(onBack = { navController.popBackStack() }) }
     }
 }

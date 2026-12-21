@@ -1,0 +1,132 @@
+package com.tracex.app.data.oui
+
+object OuiLookup {
+    private val ouiMap = mapOf(
+        "00:03:7F" to "Atheros Communications",
+        "00:0C:29" to "VMware, Inc.",
+        "00:0D:B9" to "PC Engines GmbH",
+        "00:11:32" to "Synology Incorporated",
+        "00:15:5D" to "Microsoft Corporation (Hyper-V)",
+        "00:17:88" to "Philips Lighting BV",
+        "00:1A:2B" to "Ayecom Technology",
+        "00:1B:63" to "Apple, Inc.",
+        "00:1D:0F" to "TP-Link Technologies",
+        "00:1E:58" to "D-Link Corporation",
+        "00:22:6B" to "Cisco-Linksys",
+        "00:23:CD" to "TP-Link Technologies",
+        "00:24:D7" to "Intel Corporate",
+        "00:25:9C" to "Cisco-Linksys",
+        "00:26:5A" to "D-Link Corporation",
+        "00:50:56" to "VMware, Inc.",
+        "04:D4:C4" to "ASUSTek Computer",
+        "08:00:27" to "Oracle VirtualBox",
+        "0C:80:63" to "TP-Link Corporation",
+        "10:FE:ED" to "TP-Link Technologies",
+        "14:CC:20" to "TP-Link Technologies",
+        "18:D6:C7" to "TP-Link Technologies",
+        "1C:3B:F3" to "TP-Link Technologies",
+        "24:5E:BE" to "QNAP Systems",
+        "28:C6:8E" to "NETGEAR",
+        "2C:F0:5D" to "Micro-Star INTL (MSI)",
+        "30:B5:C2" to "TP-Link Technologies",
+        "34:97:F6" to "ASUSTek Computer",
+        "38:D5:47" to "ASUSTek Computer",
+        "3C:5A:B4" to "Google, Inc.",
+        "40:B0:76" to "ASUSTek Computer",
+        "44:D9:E7" to "Ubiquiti Networks",
+        "48:22:54" to "TP-Link Corporation",
+        "4C:5E:0C" to "Routerboard.com (MikroTik)",
+        "50:C7:BF" to "TP-Link Technologies",
+        "54:AF:97" to "TP-Link Corporation",
+        "58:D9:D5" to "Tenda Technology",
+        "5C:E9:31" to "TP-Link Corporation",
+        "60:32:B1" to "TP-Link Corporation",
+        "64:D1:54" to "Routerboard.com (MikroTik)",
+        "68:FF:7B" to "TP-Link Corporation",
+        "6C:3B:6B" to "Routerboard.com (MikroTik)",
+        "70:4F:57" to "TP-Link Technologies",
+        "74:83:C2" to "Ubiquiti Networks",
+        "74:DA:38" to "Edimax Technology",
+        "78:8A:20" to "Ubiquiti Networks",
+        "7C:8B:CA" to "TP-Link Technologies",
+        "80:2A:A8" to "Ubiquiti Networks",
+        "84:16:F9" to "TP-Link Technologies",
+        "88:D7:F6" to "ASUSTek Computer",
+        "8C:3B:AD" to "NETGEAR",
+        "90:9A:4A" to "TP-Link Technologies",
+        "94:83:C4" to "GL Technologies",
+        "98:DA:C4" to "TP-Link Technologies",
+        "A0:F3:C1" to "TP-Link Technologies",
+        "A4:2B:B0" to "TP-Link Technologies",
+        "A8:5E:45" to "ASUSTek Computer",
+        "AC:84:C6" to "TP-Link Technologies",
+        "B0:BE:76" to "TP-Link Technologies",
+        "B4:FB:E4" to "Ubiquiti Networks",
+        "B8:27:EB" to "Raspberry Pi Foundation",
+        "BC:24:11" to "Proxmox Server Solutions",
+        "C0:25:E9" to "TP-Link Technologies",
+        "C4:E9:84" to "TP-Link Technologies",
+        "C8:3A:35" to "Tenda Technology",
+        "CC:2D:E0" to "Routerboard.com (MikroTik)",
+        "D0:73:D5" to "LIFI LABS (LIFX)",
+        "D4:6E:0E" to "TP-Link Technologies",
+        "D8:0D:17" to "TP-Link Technologies",
+        "D8:3A:DD" to "Raspberry Pi Trading",
+        "DC:A6:32" to "Raspberry Pi Trading",
+        "E0:63:DA" to "Ubiquiti Networks",
+        "E4:5F:01" to "Raspberry Pi Trading",
+        "E4:8D:8C" to "Routerboard.com (MikroTik)",
+        "E8:DE:27" to "TP-Link Technologies",
+        "EC:08:6B" to "TP-Link Technologies",
+        "F0:9F:C2" to "Ubiquiti Networks",
+        "F4:F2:6D" to "TP-Link Technologies",
+        "F8:1A:67" to "TP-Link Technologies",
+        "FC:EC:DA" to "Ubiquiti Networks",
+        "00:1A:11" to "Google, Inc.",
+        "34:CE:00" to "Xiaomi Communications",
+        "50:EC:50" to "Xiaomi Communications",
+        "64:CC:2E" to "Xiaomi Communications",
+        "78:11:DC" to "Xiaomi Communications",
+        "00:E0:4C" to "Realtek Semiconductor",
+        "00:16:3E" to "Xen / Virtual Machine",
+        "00:1C:42" to "Parallels, Inc.",
+        "48:ED:E6" to "Huawei / Fiberhome OEM",
+        "00:21:CC" to "Intel Corporate",
+        "00:1F:3B" to "Intel Corporate",
+        "34:02:86" to "Intel Corporate",
+        "70:85:C2" to "ASRock Incorporation",
+        "00:25:00" to "Apple, Inc.",
+        "3C:15:C2" to "Apple, Inc.",
+        "A4:83:E7" to "Apple, Inc.",
+        "F0:18:98" to "Apple, Inc.",
+        "00:12:FB" to "Samsung Electronics",
+        "34:23:BA" to "Samsung Electronics",
+        "84:25:DB" to "Samsung Electronics",
+        "CC:07:AB" to "Samsung Electronics",
+        "00:04:4B" to "NVIDIA Corporation",
+        "00:09:BF" to "Nintendo Co., Ltd.",
+        "00:D9:D1" to "Sony Interactive Entertainment",
+        "7C:ED:8D" to "Microsoft Xbox",
+        "00:18:82" to "Huawei Technologies",
+        "20:F3:A3" to "Huawei Technologies",
+        "00:19:C6" to "ZTE Corporation"
+    )
+
+    fun normalizeMac(raw: String): String {
+        val hex = raw.uppercase().replace(Regex("""[^0-9A-F]"""), "")
+        if (hex.length < 6) return raw.trim().uppercase()
+        return hex.chunked(2).take(6).joinToString(":")
+    }
+
+    fun lookupVendor(mac: String): String {
+        val clean = normalizeMac(mac)
+        if (clean.length < 8) return "Desconhecido"
+        val prefix = clean.substring(0, 8)
+        ouiMap[prefix]?.let { return it }
+        val firstByte = prefix.substring(0, 2).toIntOrNull(16)
+        if (firstByte != null && (firstByte and 0x02) != 0) {
+            return "Endereço Local / Aleatório (LAA)"
+        }
+        return "Desconhecido"
+    }
+}

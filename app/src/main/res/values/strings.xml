@@ -166,7 +166,7 @@
     <string name="about_update_downloading">Baixando atualização…</string>
     <string name="about_update_error">Erro ao verificar atualizações.</string>
     <string name="about_changelog_title">Histórico de Versões</string>
-    <string name="about_changelog">v1.0 (4) - Assinatura V1/V2 explícita com fallback seguro para debug quando sem keystore e validação obrigatória do APK via apksigner no CI.\nv1.0 (3) - Build CI configurado com Gradle 8.11.1 gerenciado (sem dependência de ./gradlew), upload de artefato APK e correção da dependência Coil 2.7.0.\nv1.0 (2) - Correção do workflow de build no GitHub Actions para leitura segura do secret KEYSTORE_BASE64 via variável de ambiente.\nv1.0 (1) - Lançamento da Fase 1: arquitetura base em Jetpack Compose, tema azul Dark/Light, suporte a Português, Inglês e Espanhol, banco Room, Backup/Restauração JSON, tela Apoiar o projeto (Pix e Mercado Pago), tela Sobre e atualizador interno via GitHub Releases.</string>
+    <string name="about_changelog">v1.1 (5) - Lançamento completo (Fases 2 a 5): correção de barra superior no Android 15, menu hambúrguer com blocos expansíveis, tema AMOLED, Diagnóstico Local e Wi-Fi 4/5/6/6E/7, ferramentas DNS/Ping/Traceroute/SpeedTest/IPerf3/NetStats, Acesso Remoto (SSH, Telnet, FTP Cliente/Servidor, WoL) e Utilitários Dev.\nv1.0 (4) - Assinatura V1/V2 explícita com fallback seguro para debug quando sem keystore e validação obrigatória do APK via apksigner no CI.\nv1.0 (3) - Build CI configurado com Gradle 8.11.1 gerenciado (sem dependência de ./gradlew), upload de artefato APK e correção da dependência Coil 2.7.0.\nv1.0 (2) - Correção do workflow de build no GitHub Actions para leitura segura do secret KEYSTORE_BASE64 via variável de ambiente.\nv1.0 (1) - Lançamento da Fase 1: arquitetura base em Jetpack Compose, tema azul Dark/Light, suporte a Português, Inglês e Espanhol, banco Room, Backup/Restauração JSON, tela Apoiar o projeto (Pix e Mercado Pago), tela Sobre e atualizador interno via GitHub Releases.</string>
     <string name="about_made_with">Feito com ❤️ para a comunidade por</string>
     <string name="about_developer">AMSI72</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
@@ -197,4 +197,20 @@
     <string name="docs_intro">O TraceX reúne diagnóstico de rede local, Wi-Fi 4/5/6/6E/7, ferramentas DNS, testes de velocidade, acesso remoto e utilitários de desenvolvimento em um único aplicativo gratuito e sem anúncios.</string>
     <string name="phase_pending_title">Módulo em implementação</string>
     <string name="phase_pending_desc">Esta ferramenta faz parte da %1$s do cronograma oficial do TraceX e será ativada no próximo pacote incremental.</string>
+    <string name="menu_drawer">Menu lateral</string>
+    <string name="settings_theme_amoled">AMOLED (Preto puro)</string>
+    <string name="action_start">Iniciar</string>
+    <string name="action_stop">Parar</string>
+    <string name="action_refresh">Atualizar</string>
+    <string name="action_copy">Copiar</string>
+    <string name="action_copied">Copiado para a área de transferência</string>
+    <string name="action_clear">Limpar</string>
+    <string name="action_connect">Conectar</string>
+    <string name="action_disconnect">Desconectar</string>
+    <string name="action_encode">Codificar</string>
+    <string name="action_decode">Decodificar</string>
+    <string name="action_generate">Gerar</string>
+    <string name="action_send">Enviar</string>
+    <string name="action_query">Consultar</string>
+    <string name="action_scan">Escanear</string>
 </resources>

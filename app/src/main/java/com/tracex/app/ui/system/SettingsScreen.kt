@@ -58,7 +58,6 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Theme card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -75,6 +74,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     val themeOptions = listOf(
                         "dark" to stringResource(R.string.settings_theme_dark),
+                        "amoled" to stringResource(R.string.settings_theme_amoled),
                         "light" to stringResource(R.string.settings_theme_light),
                         "system" to stringResource(R.string.settings_theme_system)
                     )
@@ -100,7 +100,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Language card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -152,7 +151,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Network defaults
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
