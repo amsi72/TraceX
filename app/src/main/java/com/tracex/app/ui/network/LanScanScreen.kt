@@ -52,7 +52,7 @@ import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusOrange
 import com.tracex.app.ui.theme.StatusPurple
-import com.tracex.app.ui.theme.TraceXPrimaryDark
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -111,19 +111,20 @@ fun LanScanScreen(onBack: () -> Unit) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Filtrar IP, nome, MAC ou fabricante...") },
+                    placeholder = { Text(stringResource(R.string.lan_filter_hint)) },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
+                    colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        text = "IP atual: ${progress?.currentIp ?: "--"} (${hosts.size})",
+                        text = stringResource(R.string.lan_current_ip, progress?.currentIp ?: "--", hosts.size),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = if (isScanning) "${progress?.remainingCount ?: 0} restantes" else "Pronto",
+                        text = if (isScanning) stringResource(R.string.lan_remaining, progress?.remainingCount ?: 0) else stringResource(R.string.ready),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -165,7 +166,11 @@ private fun LanHostCard(host: LanHostResult, onOpenWeb: () -> Unit) {
             Text(host.ip, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             Text(host.vendor, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (host.openPorts.isNotEmpty()) {
-                Text("Portas: ${host.openPorts.joinToString(", ")}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = stringResource(R.string.lan_ports, host.openPorts.joinToString(", ")),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -173,7 +178,7 @@ private fun LanHostCard(host: LanHostResult, onOpenWeb: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (host.isGateway) BadgeTag("G", StatusOrange)
-                if (host.hasWeb) BadgeTag("W", TraceXPrimaryDark)
+                if (host.hasWeb) BadgeTag("W", MaterialTheme.colorScheme.primary)
                 if (host.hasBonjour) BadgeTag("B", Color(0xFF8D6E63))
                 if (host.hasIpv6) BadgeTag("6", StatusPurple)
                 if (host.respondedPing) BadgeTag("P", StatusGreen)

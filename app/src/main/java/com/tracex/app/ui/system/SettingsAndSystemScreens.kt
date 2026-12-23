@@ -1,8 +1,12 @@
 package com.tracex.app.ui.system
 
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,12 +15,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -28,19 +37,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.tracex.app.R
 import com.tracex.app.data.backup.BackupRestoreManager
 import com.tracex.app.data.db.AppDatabase
 import com.tracex.app.data.db.FavoriteHostEntity
+import com.tracex.app.data.db.PinnedShortcutEntity
 import com.tracex.app.data.prefs.SettingsStore
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
 import com.tracex.app.ui.theme.AppThemeMode
+import com.tracex.app.ui.theme.traceXFilterChipColors
+import com.tracex.app.ui.theme.traceXOutlinedButtonColors
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -60,7 +77,11 @@ fun SettingsScreen(
         if (uri != null) {
             scope.launch {
                 val res = backup.exportToUri(uri)
-                Toast.makeText(context, res.fold({ "Exportados $it registros." }, { "Erro: ${it.message}" }), Toast.LENGTH_SHORT).show()
+                val msg = res.fold(
+                    onSuccess = { context.getString(R.string.backup_exported_count, it) },
+                    onFailure = { "Error: ${it.message}" }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -68,56 +89,110 @@ fun SettingsScreen(
         if (uri != null) {
             scope.launch {
                 val res = backup.importFromUri(uri)
-                Toast.makeText(context, res.fold({ "Importados $it registros." }, { "Erro: ${it.message}" }), Toast.LENGTH_SHORT).show()
+                val msg = res.fold(
+                    onSuccess = { context.getString(R.string.backup_imported_count, it) },
+                    onFailure = { "Error: ${it.message}" }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.menu_settings), onBack) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(14.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             SectionCard(stringResource(R.string.theme_title)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = themeMode == AppThemeMode.DARK,
                         onClick = { scope.launch { settings.setThemeMode(AppThemeMode.DARK) } },
-                        label = { Text(stringResource(R.string.theme_dark)) }
+                        label = { Text(stringResource(R.string.theme_dark)) },
+                        colors = traceXFilterChipColors()
                     )
                     FilterChip(
                         selected = themeMode == AppThemeMode.AMOLED,
                         onClick = { scope.launch { settings.setThemeMode(AppThemeMode.AMOLED) } },
-                        label = { Text(stringResource(R.string.theme_amoled)) }
+                        label = { Text(stringResource(R.string.theme_amoled)) },
+                        colors = traceXFilterChipColors()
                     )
                     FilterChip(
                         selected = themeMode == AppThemeMode.LIGHT,
                         onClick = { scope.launch { settings.setThemeMode(AppThemeMode.LIGHT) } },
-                        label = { Text(stringResource(R.string.theme_light)) }
+                        label = { Text(stringResource(R.string.theme_light)) },
+                        colors = traceXFilterChipColors()
                     )
                 }
             }
 
             SectionCard(stringResource(R.string.menu_language)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = lang == "pt", onClick = { onChangeLanguage("pt") }, label = { Text("PT") })
-                    FilterChip(selected = lang == "en", onClick = { onChangeLanguage("en") }, label = { Text("EN") })
-                    FilterChip(selected = lang == "es", onClick = { onChangeLanguage("es") }, label = { Text("ES") })
+                    FilterChip(selected = lang == "pt", onClick = { onChangeLanguage("pt") }, label = { Text("PT") }, colors = traceXFilterChipColors())
+                    FilterChip(selected = lang == "en", onClick = { onChangeLanguage("en") }, label = { Text("EN") }, colors = traceXFilterChipColors())
+                    FilterChip(selected = lang == "es", onClick = { onChangeLanguage("es") }, label = { Text("ES") }, colors = traceXFilterChipColors())
                 }
             }
 
             SectionCard(stringResource(R.string.menu_backup)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { exportLauncher.launch("tracex-backup.json") }, modifier = Modifier.weight(1f)) {
-                        Text("Exportar JSON")
+                    Button(
+                        onClick = { exportLauncher.launch("tracex-backup.json") },
+                        colors = traceXPrimaryButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.backup_export_btn))
                     }
-                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }, modifier = Modifier.weight(1f)) {
-                        Text("Importar JSON")
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json")) },
+                        colors = traceXOutlinedButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.backup_import_btn))
                     }
                 }
             }
 
-            Button(onClick = { onNavigate("support") }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { onNavigate("shortcuts") },
+                colors = traceXOutlinedButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.menu_shortcuts))
+            }
+            OutlinedButton(
+                onClick = { onNavigate("docs") },
+                colors = traceXOutlinedButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.menu_docs))
+            }
+            OutlinedButton(
+                onClick = { onNavigate("licenses") },
+                colors = traceXOutlinedButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.menu_licenses))
+            }
+            Button(
+                onClick = { onNavigate("support") },
+                colors = traceXPrimaryButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(stringResource(R.string.menu_support))
             }
-            OutlinedButton(onClick = { onNavigate("about") }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { onNavigate("about") },
+                colors = traceXOutlinedButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(stringResource(R.string.menu_about))
             }
         }
@@ -135,8 +210,20 @@ fun FavoriteHostsScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.menu_favorites), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Nome") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host ou IP") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                label = { Text(stringResource(R.string.fav_name)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.host_or_ip)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 onClick = {
                     if (host.isNotBlank()) {
@@ -147,8 +234,9 @@ fun FavoriteHostsScreen(onBack: () -> Unit) {
                         }
                     }
                 },
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Salvar Favorito") }
+            ) { Text(stringResource(R.string.fav_save)) }
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(favorites, key = { it.id }) { item ->
@@ -157,10 +245,171 @@ fun FavoriteHostsScreen(onBack: () -> Unit) {
                             Icon(Icons.Default.Delete, contentDescription = null)
                         }
                     }) {
-                        DetailRow("Destino", "${item.host}:${item.port}")
+                        DetailRow(stringResource(R.string.fav_destination), "${item.host}:${item.port}")
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+fun ShortcutManagerScreen(
+    onBack: () -> Unit,
+    onNavigate: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val dao = remember { AppDatabase.getInstance(context).pinnedShortcutDao() }
+    val scope = rememberCoroutineScope()
+    val pinned by dao.observeAll().collectAsState(initial = emptyList())
+
+    val catalog = remember {
+        listOf(
+            "wifi_analyze" to R.string.tool_wifi_analyzer,
+            "lan_scan" to R.string.tool_lan_scanner,
+            "speed_test" to R.string.tool_speed_test,
+            "ping" to R.string.tool_ping,
+            "visual_ping" to R.string.tool_visual_ping,
+            "traceroute" to R.string.tool_traceroute,
+            "port_scan" to R.string.tool_port_scanner,
+            "dns_tools" to R.string.tool_dns_tools,
+            "iperf3" to R.string.tool_iperf3,
+            "remote_hub" to R.string.tool_remote_access,
+            "dev_utils" to R.string.tool_dev_utils,
+            "network_details" to R.string.tool_network_details
+        )
+    }
+    val pinnedIds = pinned.map { it.toolId }.toSet()
+
+    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.menu_shortcuts), onBack) }) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (pinned.isEmpty()) {
+                item {
+                    SectionCard(stringResource(R.string.menu_shortcuts)) {
+                        Text(
+                            text = stringResource(R.string.shortcut_empty),
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                items(pinned, key = { it.toolId }) { item ->
+                    SectionCard(
+                        title = item.customLabel,
+                        headerAction = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { onNavigate(item.toolId) }) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                                IconButton(onClick = { scope.launch { dao.delete(item) } }) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = item.toolId,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { onNavigate(item.toolId) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                SectionCard(stringResource(R.string.shortcut_pin)) {
+                    catalog.filter { it.first !in pinnedIds }.forEach { (route, titleRes) ->
+                        val title = stringResource(titleRes)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        dao.upsert(PinnedShortcutEntity(toolId = route, customLabel = title))
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(title, fontSize = 14.sp)
+                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DocumentationScreen(onBack: () -> Unit) {
+    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.menu_docs), onBack) }) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(14.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SectionCard(stringResource(R.string.app_name)) {
+                Text(
+                    text = stringResource(R.string.docs_overview),
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LicensesScreen(onBack: () -> Unit) {
+    val libraries = remember {
+        listOf(
+            "AndroidX Jetpack Compose & Material 3" to "Apache License 2.0",
+            "AndroidX Navigation, Room & DataStore" to "Apache License 2.0",
+            "Kotlin Coroutines" to "Apache License 2.0",
+            "OkHttp" to "Apache License 2.0",
+            "JSch (mwiede fork)" to "BSD-style License",
+            "Apache Commons Net" to "Apache License 2.0",
+            "Coil Compose" to "Apache License 2.0",
+            "osmdroid (OpenStreetMap)" to "Apache License 2.0"
+        )
+    }
+
+    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.menu_licenses), onBack) }) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(libraries) { (name, license) ->
+                SectionCard(name) {
+                    Text(license, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PolicyWebViewScreen(url: String, onBack: () -> Unit) {
+    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.about_privacy), onBack) }) { padding ->
+        AndroidView(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = false
+                    webViewClient = WebViewClient()
+                    loadUrl(url)
+                }
+            }
+        )
     }
 }

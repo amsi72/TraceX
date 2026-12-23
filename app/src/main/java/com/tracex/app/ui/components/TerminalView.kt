@@ -2,22 +2,28 @@ package com.tracex.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tracex.app.R
 
 @Composable
 fun TerminalOutputBox(
@@ -38,11 +44,40 @@ fun TerminalOutputBox(
             .verticalScroll(scroll)
     ) {
         Text(
-            text = if (lines.isEmpty()) "> Pronto..." else lines.joinToString("\n"),
+            text = if (lines.isEmpty()) stringResource(R.string.terminal_ready) else lines.joinToString("\n"),
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = Color(0xFFD6E9FF)
         )
+    }
+}
+
+@Composable
+fun TerminalKeyBar(
+    onSendSequence: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val keys = listOf(
+        "ESC" to "\u001B",
+        "TAB" to "\t",
+        "CTRL+C" to "\u0003",
+        "CTRL+D" to "\u0004",
+        "↑" to "\u001B[A",
+        "↓" to "\u001B[B",
+        "←" to "\u001B[D",
+        "→" to "\u001B[C"
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        keys.forEach { (label, seq) ->
+            FilledTonalButton(onClick = { onSendSequence(seq) }) {
+                Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+        }
     }
 }

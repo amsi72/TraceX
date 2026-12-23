@@ -29,7 +29,8 @@ data class WifiAccessPoint(
     val distanceMeters: Double,
     val bssLoadPercent: Int?,
     val stationCount: Int?,
-    val isConnected: Boolean
+    val isConnected: Boolean,
+    val mloSummary: String? = null
 )
 
 data class ChannelRating(
@@ -66,7 +67,7 @@ class WifiAnalyzerEngine(private val context: Context) {
                 sr.wifiSsid?.toString()?.removeSurrounding("\"") ?: ""
             } else {
                 @Suppress("DEPRECATION") sr.SSID.orEmpty()
-            }.ifBlank { "(Oculta)" }
+            }.ifBlank { "(Hidden)" }
 
             val bssid = sr.BSSID.orEmpty()
             val freq = sr.frequency
@@ -89,12 +90,22 @@ class WifiAnalyzerEngine(private val context: Context) {
                 when {
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         sr.wifiStandard == ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7 (11be)"
-                    sr.wifiStandard == ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6 (11ax)"
+                    sr.wifiStandard == ScanResult.WIFI_STANDARD_11AX ->
+                        if (band == "6 GHz") "Wi-Fi 6E (11ax)" else "Wi-Fi 6 (11ax)"
                     sr.wifiStandard == ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5 (11ac)"
                     sr.wifiStandard == ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4 (11n)"
                     else -> "802.11"
                 }
             } else "802.11"
+
+            val mloInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching {
+                    val links = sr.affiliatedMloLinks
+                    if (links.isNotEmpty()) {
+                        "MLO (${links.size} links: ${links.joinToString("/") { "Ch ${it.channel}" }})"
+                    } else null
+                }.getOrNull()
+            } else null
 
             val (bssLoad, staCount) = parseBssLoad(sr)
 
@@ -114,7 +125,8 @@ class WifiAnalyzerEngine(private val context: Context) {
                 distanceMeters = estimateDistanceFspl(sr.level, freq),
                 bssLoadPercent = bssLoad,
                 stationCount = staCount,
-                isConnected = connectedBssid != null && bssid.equals(connectedBssid, ignoreCase = true)
+                isConnected = connectedBssid != null && bssid.equals(connectedBssid, ignoreCase = true),
+                mloSummary = mloInfo
             )
         }.sortedByDescending { it.rssi }
     }

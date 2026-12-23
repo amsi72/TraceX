@@ -1,9 +1,12 @@
 package com.tracex.app.ui.network
 
+import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -26,12 +31,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -52,6 +61,7 @@ import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.engine.StabilityResult
 import com.tracex.app.engine.WifiAccessPoint
 import com.tracex.app.engine.WifiAnalyzerEngine
+import com.tracex.app.engine.WifiMonitorService
 import com.tracex.app.ui.components.ChannelRadarChart
 import com.tracex.app.ui.components.SignalNeedleGauge
 import com.tracex.app.ui.components.TraceXTopBar
@@ -59,6 +69,10 @@ import com.tracex.app.ui.components.WifiTemporalChart
 import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusRed
+import com.tracex.app.ui.theme.traceXFilterChipColors
+import com.tracex.app.ui.theme.traceXOutlinedButtonColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -69,9 +83,31 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
     val netEngine = remember { NetworkInfoEngine(context) }
     val scope = rememberCoroutineScope()
 
-    val tabs = listOf("Varredura", "Dados Wi-Fi", "Canais", "Radar", "Gráficos", "Estabilidade")
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60) }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { toneGenerator?.release() }
+        }
+    }
+
+    val monitorActive by WifiMonitorService.isRunningFlow.collectAsState()
+
+    val tabs = listOf(
+        stringResource(R.string.wifi_tab_scan),
+        stringResource(R.string.wifi_tab_data),
+        stringResource(R.string.wifi_tab_channels),
+        stringResource(R.string.wifi_tab_radar),
+        stringResource(R.string.wifi_tab_charts),
+        stringResource(R.string.wifi_tab_stability)
+    )
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedBand by remember { mutableStateOf("5 GHz") }
+    var scanBandFilter by remember { mutableStateOf("ALL") }
+    var sortMode by remember { mutableStateOf("SIGNAL") }
+    var scanThrottled by remember { mutableStateOf(false) }
+
     var aps by remember { mutableStateOf<List<WifiAccessPoint>>(emptyList()) }
     var details by remember { mutableStateOf<FullNetworkDetails?>(null) }
     val temporalSeries = remember { mutableStateMapOf<String, List<Int>>() }
@@ -81,7 +117,8 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
 
     fun refreshNow() {
         scope.launch {
-            wifiEngine.triggerScan()
+            val started = wifiEngine.triggerScan()
+            scanThrottled = !started
             val list = wifiEngine.scanNetworks()
             aps = list
             details = netEngine.collectDetails(includeExternalIp = false)
@@ -91,8 +128,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
             }
             if (beepEnabled && (details?.wifiRssi ?: -100) > -85) {
                 runCatching {
-                    ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
-                        .startTone(ToneGenerator.TONE_PROP_BEEP, 80)
+                    toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
                 }
             }
         }
@@ -112,7 +148,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = { refreshNow() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh))
                     }
                 }
             )
@@ -134,23 +170,111 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     val count24 = aps.count { it.band == "2.4 GHz" }
                     val count5 = aps.count { it.band == "5 GHz" }
                     val count6 = aps.count { it.band == "6 GHz" }
+                    val visibleAps = aps
+                        .filter { scanBandFilter == "ALL" || it.band == scanBandFilter }
+                        .let { list ->
+                            when (sortMode) {
+                                "NAME" -> list.sortedBy { it.ssid.lowercase() }
+                                "CHANNEL" -> list.sortedBy { it.channel }
+                                else -> list.sortedByDescending { it.rssi }
+                            }
+                        }
+
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item {
-                            SectionCard("RESUMO") {
-                                DetailRow("Conectado", "${details?.wifiSsid ?: "--"} (${details?.wifiLinkDownMbps ?: 0} Mbps)")
-                                DetailRow("Redes detectadas", "Total: ${aps.size}  •  2.4G: $count24  •  5G: $count5  •  6G: $count6")
+                            SectionCard(stringResource(R.string.wifi_summary_section)) {
+                                DetailRow(
+                                    stringResource(R.string.wifi_connected_label),
+                                    "${details?.wifiSsid ?: "--"} (${details?.wifiLinkDownMbps ?: 0} Mbps)"
+                                )
+                                DetailRow(
+                                    stringResource(R.string.wifi_detected_label),
+                                    "Total: ${aps.size}  •  2.4G: $count24  •  5G: $count5  •  6G: $count6"
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(stringResource(R.string.wifi_monitor_toggle), fontSize = 13.sp)
+                                    Switch(
+                                        checked = monitorActive,
+                                        colors = traceXSwitchColors(),
+                                        onCheckedChange = { enabled ->
+                                            val intent = Intent(context, WifiMonitorService::class.java)
+                                            if (enabled) {
+                                                context.startForegroundService(intent)
+                                            } else {
+                                                context.startService(intent.setAction(WifiMonitorService.ACTION_STOP))
+                                            }
+                                        }
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    },
+                                    colors = traceXOutlinedButtonColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.wifi_add_network))
+                                }
                             }
                         }
-                        items(aps) { ap ->
+                        if (scanThrottled) {
+                            item {
+                                Text(
+                                    text = stringResource(R.string.wifi_throttle_notice),
+                                    fontSize = 11.sp,
+                                    color = StatusAmber,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("ALL" to stringResource(R.string.wifi_filter_all), "2.4 GHz" to "2.4 GHz", "5 GHz" to "5 GHz", "6 GHz" to "6 GHz").forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = scanBandFilter == key,
+                                        colors = traceXFilterChipColors(),
+                                        onClick = { scanBandFilter = key },
+                                        label = { Text(label, fontSize = 12.sp) }
+                                    )
+                                }
+                                listOf(
+                                    "SIGNAL" to stringResource(R.string.wifi_sort_signal),
+                                    "NAME" to stringResource(R.string.wifi_sort_name),
+                                    "CHANNEL" to stringResource(R.string.wifi_sort_channel)
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = sortMode == key,
+                                        colors = traceXFilterChipColors(),
+                                        onClick = { sortMode = key },
+                                        label = { Text(label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        items(visibleAps) { ap ->
                             WifiApRowCard(ap)
                         }
                     }
                 }
                 1 -> {
                     val d = details
+                    val connectedAp = aps.firstOrNull { it.isConnected }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -159,23 +283,29 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                         item {
                             SignalNeedleGauge(
                                 dbm = d?.wifiRssi ?: -100,
-                                subtitle = "Canal ${d?.wifiChannel ?: 0} • ${d?.wifiFreqMhz ?: 0} MHz"
+                                subtitle = "${stringResource(R.string.wifi_channel_num, d?.wifiChannel ?: 0)} • ${d?.wifiFreqMhz ?: 0} MHz"
                             )
                         }
                         item {
                             WifiTemporalChart(series = temporalSeries.toMap(), height = 110.dp)
                         }
                         item {
-                            SectionCard("FICHA TÉCNICA WI-FI") {
+                            SectionCard(stringResource(R.string.wifi_tech_sheet)) {
                                 DetailRow("SSID", d?.wifiSsid ?: "N/A")
                                 DetailRow("BSSID", d?.wifiBssid ?: "N/A")
-                                DetailRow("Fabricante", d?.wifiVendor ?: "N/A")
-                                DetailRow("Distância estimada (FSPL)", "%.2f m".format(wifiEngine.estimateDistanceFspl(d?.wifiRssi ?: -60, d?.wifiFreqMhz ?: 5200)))
-                                DetailRow("Padrão", d?.wifiStandard ?: "N/A")
-                                DetailRow("Velocidade Down / Up", "${d?.wifiLinkDownMbps ?: 0} / ${d?.wifiLinkUpMbps ?: 0} Mbps")
-                                DetailRow("Máx. Suportada", "${d?.wifiMaxDownMbps ?: 0} / ${d?.wifiMaxUpMbps ?: 0} Mbps")
+                                DetailRow(stringResource(R.string.wifi_vendor), d?.wifiVendor ?: "N/A")
+                                DetailRow(
+                                    stringResource(R.string.wifi_distance_fspl),
+                                    "%.2f m".format(wifiEngine.estimateDistanceFspl(d?.wifiRssi ?: -60, d?.wifiFreqMhz ?: 5200))
+                                )
+                                DetailRow(stringResource(R.string.wifi_standard), d?.wifiStandard ?: "N/A")
+                                connectedAp?.mloSummary?.let { mlo ->
+                                    DetailRow("Wi-Fi 7 MLO", mlo)
+                                }
+                                DetailRow(stringResource(R.string.wifi_speed_down_up), "${d?.wifiLinkDownMbps ?: 0} / ${d?.wifiLinkUpMbps ?: 0} Mbps")
+                                DetailRow(stringResource(R.string.wifi_max_speed), "${d?.wifiMaxDownMbps ?: 0} / ${d?.wifiMaxUpMbps ?: 0} Mbps")
                                 DetailRow("IPv4 / Gateway", "${d?.wifiInterface?.ipv4 ?: "N/A"} / ${d?.wifiInterface?.gateway ?: "N/A"}")
-                                DetailRow("Lease DHCP", NetworkInfoEngine.formatLease(d?.dhcpLeaseSeconds ?: 0))
+                                DetailRow(stringResource(R.string.wifi_dhcp_lease), NetworkInfoEngine.formatLease(d?.dhcpLeaseSeconds ?: 0))
                             }
                         }
                     }
@@ -190,7 +320,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                         item {
                             BandSelectorRow(selectedBand) { selectedBand = it }
                             Spacer(Modifier.height(6.dp))
-                            SectionCard("MELHORES CANAIS ($selectedBand)") {
+                            SectionCard(stringResource(R.string.wifi_best_channels, selectedBand)) {
                                 Text(best.ifBlank { "--" }, fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 15.sp)
                             }
                         }
@@ -203,7 +333,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Canal ${r.channel}", modifier = Modifier.width(80.dp), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(stringResource(R.string.wifi_channel_num, r.channel), modifier = Modifier.width(86.dp), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 LinearProgressIndicator(
                                     progress = { r.score / 10f },
                                     color = if (r.score >= 8) StatusGreen else if (r.score >= 5) StatusAmber else StatusRed,
@@ -218,14 +348,14 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 3 -> {
                     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         BandSelectorRow(selectedBand) { selectedBand = it }
-                        SectionCard("RADAR DE SOBREPOSIÇÃO ($selectedBand)") {
+                        SectionCard(stringResource(R.string.wifi_radar_title, selectedBand)) {
                             ChannelRadarChart(aps = aps, band = selectedBand, height = 220.dp)
                         }
                     }
                 }
                 4 -> {
                     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionCard("SINAL TEMPORAL (dBm)") {
+                        SectionCard(stringResource(R.string.wifi_temporal_title)) {
                             WifiTemporalChart(series = temporalSeries.toMap(), height = 210.dp)
                             Spacer(Modifier.height(8.dp))
                             temporalSeries.entries.take(5).forEach { (ssid, vals) ->
@@ -244,13 +374,14 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             IconButton(onClick = { beepEnabled = !beepEnabled }) {
                                 Icon(
                                     if (beepEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                                    contentDescription = "Alerta sonoro"
+                                    contentDescription = stringResource(R.string.wifi_sound_alert),
+                                    tint = if (beepEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         SignalNeedleGauge(
                             dbm = details?.wifiRssi ?: -100,
-                            subtitle = details?.wifiSsid ?: "Desconectado"
+                            subtitle = details?.wifiSsid ?: stringResource(R.string.disconnected)
                         )
                         Button(
                             onClick = {
@@ -264,16 +395,17 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 }
                             },
                             enabled = !testingStability,
+                            colors = traceXPrimaryButtonColors(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (testingStability) "Testando estabilidade..." else "Iniciar Teste de Estabilidade")
+                            Text(if (testingStability) "${stringResource(R.string.wifi_stability_test)}..." else stringResource(R.string.wifi_stability_test))
                         }
                         stability?.let { st ->
-                            SectionCard("RESULTADO DA ESTABILIDADE") {
-                                DetailRow("Qualidade geral", st.qualityLabel)
-                                DetailRow("Latência Gateway", "%.2f ms".format(st.gatewayMs))
-                                DetailRow("Latência DHCP", "%.2f ms".format(st.dhcpMs))
-                                DetailRow("Tarefas assíncronas", "%.2f ms".format(st.asyncTaskMs))
+                            SectionCard(stringResource(R.string.result_section)) {
+                                DetailRow("Status", st.qualityLabel)
+                                DetailRow("Gateway", "%.2f ms".format(st.gatewayMs))
+                                DetailRow("DHCP", "%.2f ms".format(st.dhcpMs))
+                                DetailRow("Async (1.1.1.1)", "%.2f ms".format(st.asyncTaskMs))
                             }
                         }
                     }
@@ -289,6 +421,7 @@ private fun BandSelectorRow(selected: String, onSelect: (String) -> Unit) {
         listOf("2.4 GHz", "5 GHz", "6 GHz").forEach { band ->
             FilterChip(
                 selected = selected == band,
+                colors = traceXFilterChipColors(),
                 onClick = { onSelect(band) },
                 label = { Text(band) }
             )
@@ -328,7 +461,10 @@ private fun WifiApRowCard(ap: WifiAccessPoint) {
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        val bssText = if (ap.bssLoadPercent != null) "  •  Carga: ${ap.bssLoadPercent}% (${ap.stationCount ?: 0} clientes)" else ""
+        ap.mloSummary?.let { mlo ->
+            Text(text = mlo, fontSize = 11.sp, color = StatusGreen, fontWeight = FontWeight.Medium)
+        }
+        val bssText = if (ap.bssLoadPercent != null) "  •  BSS ${ap.bssLoadPercent}% (${ap.stationCount ?: 0} STA)" else ""
         Text(
             text = "${ap.frequencyMhz} MHz  •  ~%.1f m$bssText".format(ap.distanceMeters),
             fontSize = 11.sp,

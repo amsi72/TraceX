@@ -1,13 +1,18 @@
 package com.tracex.app.ui.tools
 
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -19,30 +24,54 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.tracex.app.R
 import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.engine.TracerouteHop
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
 
 @Composable
 fun TracerouteScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var host by remember { mutableStateOf("cloudflare.com") }
     val hops = remember { mutableStateListOf<TracerouteHop>() }
     var job by remember { mutableStateOf<Job?>(null) }
 
+    val geoHops = hops.filter { it.lat != null && it.lon != null }
+
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_traceroute), onBack) }) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host ou IP") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.host_or_ip)) },
+                singleLine = true,
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 onClick = {
                     if (job?.isActive == true) {
@@ -50,21 +79,69 @@ fun TracerouteScreen(onBack: () -> Unit) {
                     } else {
                         hops.clear()
                         job = scope.launch {
-                            ToolsEngine.tracerouteFlow(host = host, maxHops = 20).collect { hop ->
+                            ToolsEngine.tracerouteFlow(host = host, maxHops = 30).collect { hop ->
                                 hops.add(hop)
                             }
                         }
                     }
                 },
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (job?.isActive == true) stringResource(R.string.stop) else stringResource(R.string.start)) }
+            ) {
+                Text(if (job?.isActive == true) stringResource(R.string.stop) else stringResource(R.string.start))
+            }
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (geoHops.isNotEmpty()) {
+                SectionCard(stringResource(R.string.traceroute_map)) {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
+                        factory = { ctx ->
+                            Configuration.getInstance().userAgentValue = ctx.packageName
+                            MapView(ctx).apply {
+                                setTileSource(TileSourceFactory.MAPNIK)
+                                setMultiTouchControls(true)
+                                controller.setZoom(3.5)
+                            }
+                        },
+                        update = { map ->
+                            map.overlays.clear()
+                            val points = geoHops.map { GeoPoint(it.lat!!, it.lon!!) }
+                            if (points.size >= 2) {
+                                val line = Polyline(map).apply {
+                                    setPoints(points)
+                                    outlinePaint.color = AndroidColor.parseColor("#29B6F6")
+                                    outlinePaint.strokeWidth = 5f
+                                }
+                                map.overlays.add(line)
+                            }
+                            geoHops.forEach { hop ->
+                                val marker = Marker(map).apply {
+                                    position = GeoPoint(hop.lat!!, hop.lon!!)
+                                    title = "#${hop.ttl} ${hop.ip}"
+                                    snippet = hop.location
+                                }
+                                map.overlays.add(marker)
+                            }
+                            points.lastOrNull()?.let { map.controller.setCenter(it) }
+                            map.invalidate()
+                        }
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(hops) { hop ->
-                    SectionCard("Salto #${hop.ttl} — ${hop.ip}") {
+                    SectionCard(stringResource(R.string.traceroute_hop, hop.ttl, hop.ip)) {
                         DetailRow("RTT", hop.rttMs?.let { "%.1f ms".format(it) } ?: "*")
                         if (hop.location.isNotBlank()) {
-                            DetailRow("Localização", hop.location)
+                            DetailRow(stringResource(R.string.traceroute_location), hop.location)
                         }
                     }
                 }

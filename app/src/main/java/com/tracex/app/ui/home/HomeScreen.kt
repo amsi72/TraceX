@@ -25,10 +25,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -54,8 +57,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -65,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,7 +97,7 @@ import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusOrange
 import com.tracex.app.ui.theme.StatusRed
-import com.tracex.app.ui.theme.TraceXPrimaryDark
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import kotlinx.coroutines.delay
 
 private data class HomeToolItem(
@@ -121,6 +125,8 @@ fun HomeScreen(
     var dnsPingMs by remember { mutableDoubleStateOf(0.0) }
     var rxMbps by remember { mutableDoubleStateOf(0.0) }
     var txMbps by remember { mutableDoubleStateOf(0.0) }
+    val latencySamples = remember { mutableStateListOf<Float>() }
+    val throughputSamples = remember { mutableStateListOf<Float>() }
     var downServices by remember { mutableStateOf<List<DowndetectorService>>(emptyList()) }
     var downUpdatedAt by remember { mutableStateOf("--:--") }
     var selectedNav by remember { mutableIntStateOf(0) }
@@ -136,10 +142,19 @@ fun HomeScreen(
             }
             dnsPingMs = ToolsEngine.singlePingMs("1.1.1.1") ?: 0.0
 
+            val samplePing = (if (dnsPingMs > 0) dnsPingMs else gwPingMs).toFloat()
+            latencySamples.add((samplePing / 120f).coerceIn(0.08f, 1f))
+            if (latencySamples.size > 16) latencySamples.removeAt(0)
+
             val nowTraffic = statsEngine.getTotalTrafficBytes()
             rxMbps = ((nowTraffic.first - prevTraffic.first).coerceAtLeast(0L) * 8.0) / 3_000_000.0
             txMbps = ((nowTraffic.second - prevTraffic.second).coerceAtLeast(0L) * 8.0) / 3_000_000.0
             prevTraffic = nowTraffic
+
+            val totalMbps = (rxMbps + txMbps).toFloat()
+            val normThroughput = if (totalMbps <= 0.05f) 0.08f else (totalMbps / 50f).coerceIn(0.12f, 1f)
+            throughputSamples.add(normThroughput)
+            if (throughputSamples.size > 16) throughputSamples.removeAt(0)
 
             if (tick % 10 == 0) {
                 val (list, ts) = DowndetectorEngine.fetchLiveServices()
@@ -200,7 +215,11 @@ fun HomeScreen(
                         IconButton(onClick = { menuExpanded = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = null)
                         }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.menu_language)) },
                                 leadingIcon = { Icon(Icons.Default.Language, null) },
@@ -215,6 +234,30 @@ fun HomeScreen(
                                 onClick = {
                                     menuExpanded = false
                                     onNavigate("favorites")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_shortcuts)) },
+                                leadingIcon = { Icon(Icons.Default.Bookmark, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onNavigate("shortcuts")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_docs)) },
+                                leadingIcon = { Icon(Icons.Default.Description, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onNavigate("docs")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_licenses)) },
+                                leadingIcon = { Icon(Icons.Default.Gavel, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onNavigate("licenses")
                                 }
                             )
                             DropdownMenuItem(
@@ -244,7 +287,11 @@ fun HomeScreen(
                                 }
                             )
                         }
-                        DropdownMenu(expanded = langExpanded, onDismissRequest = { langExpanded = false }) {
+                        DropdownMenu(
+                            expanded = langExpanded,
+                            onDismissRequest = { langExpanded = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.lang_pt)) },
                                 onClick = { langExpanded = false; onChangeLanguage("pt") }
@@ -261,35 +308,48 @@ fun HomeScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
         },
         bottomBar = {
+            val navColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedTextColor = MaterialTheme.colorScheme.primary,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(
                     selected = selectedNav == 0,
                     onClick = { selectedNav = 0 },
                     icon = { Icon(Icons.Default.Home, null) },
-                    label = { Text(stringResource(R.string.nav_home), fontSize = 11.sp) }
+                    label = { Text(stringResource(R.string.nav_home), fontSize = 11.sp) },
+                    colors = navColors
                 )
                 NavigationBarItem(
                     selected = selectedNav == 1,
                     onClick = { selectedNav = 1; onNavigate("lan_scan") },
                     icon = { Icon(Icons.Default.Radar, null) },
-                    label = { Text(stringResource(R.string.nav_scan), fontSize = 11.sp) }
+                    label = { Text(stringResource(R.string.nav_scan), fontSize = 11.sp) },
+                    colors = navColors
                 )
                 NavigationBarItem(
                     selected = selectedNav == 2,
-                    onClick = { selectedNav = 2; onNavigate("speed_test") },
+                    onClick = { selectedNav = 2; onNavigate("speed_test_history") },
                     icon = { Icon(Icons.Default.History, null) },
-                    label = { Text(stringResource(R.string.nav_history), fontSize = 11.sp) }
+                    label = { Text(stringResource(R.string.nav_history), fontSize = 11.sp) },
+                    colors = navColors
                 )
                 NavigationBarItem(
                     selected = selectedNav == 3,
                     onClick = { selectedNav = 3; onNavigate("settings") },
                     icon = { Icon(Icons.Default.Settings, null) },
-                    label = { Text(stringResource(R.string.nav_settings), fontSize = 11.sp) }
+                    label = { Text(stringResource(R.string.nav_settings), fontSize = 11.sp) },
+                    colors = navColors
                 )
             }
         }
@@ -310,18 +370,15 @@ fun HomeScreen(
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
+                    colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             item {
-                val sim1 = details?.cellularSims?.firstOrNull()
+                val sims = details?.cellularSims.orEmpty()
+                val sim1 = sims.getOrNull(0)
+                val sim2 = sims.getOrNull(1)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -372,11 +429,21 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = "CID ${sim1?.cellId ?: "--"}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (sim2 != null) {
+                            Text(
+                                text = "${stringResource(R.string.card_sim_slot, 2)}: ${sim2.operatorName} (${sim2.signalDbm} dBm)",
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Text(
+                                text = "CID ${sim1?.cellId ?: "--"}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -412,7 +479,7 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.height(6.dp))
                         SparklineChart(
-                            points = listOf(0.25f, 0.35f, 0.2f, 0.28f, 0.22f, 0.25f, 0.24f),
+                            points = if (latencySamples.size >= 2) latencySamples.toList() else listOf(0.15f, 0.15f),
                             lineColor = StatusGreen,
                             modifier = Modifier.fillMaxWidth().height(18.dp)
                         )
@@ -426,13 +493,13 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         SparklineChart(
-                            points = listOf(0.2f, 0.45f, 0.35f, 0.65f, 0.55f, 0.8f, 0.72f),
-                            lineColor = TraceXPrimaryDark,
+                            points = if (throughputSamples.size >= 2) throughputSamples.toList() else listOf(0.1f, 0.1f),
+                            lineColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.fillMaxWidth().height(34.dp)
                         )
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("↓ %.1f Mbps".format(rxMbps), fontSize = 11.sp, color = TraceXPrimaryDark, fontWeight = FontWeight.SemiBold)
+                            Text("↓ %.1f Mbps".format(rxMbps), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                             Text("↑ %.1f Mbps".format(txMbps), fontSize = 11.sp, color = StatusOrange, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -586,7 +653,7 @@ private fun DowndetectorMiniCard(
     val lineColor = when (service.statusLevel) {
         2 -> StatusRed
         1 -> StatusAmber
-        else -> TraceXPrimaryDark
+        else -> MaterialTheme.colorScheme.primary
     }
     Column(
         modifier = Modifier

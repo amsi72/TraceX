@@ -1,12 +1,24 @@
 package com.tracex.app.engine
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
+
+data class DnsBenchmarkItem(
+    val name: String,
+    val primaryIp: String,
+    val secondaryIp: String,
+    val latencyMs: Double?
+)
 
 object DnsToolsEngine {
     private val client = OkHttpClient.Builder()
@@ -17,7 +29,7 @@ object DnsToolsEngine {
     suspend fun dohLookup(domain: String, type: String = "A", resolverUrl: String = "https://cloudflare-dns.com/dns-query"): List<String> =
         withContext(Dispatchers.IO) {
             val clean = domain.trim()
-            if (clean.isBlank()) return@withContext listOf("Domínio inválido")
+            if (clean.isBlank()) return@withContext listOf("Invalid domain")
             runCatching {
                 val url = "$resolverUrl?name=$clean&type=$type"
                 val req = Request.Builder()
@@ -27,7 +39,7 @@ object DnsToolsEngine {
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching fallbackSystemDns(clean)
                     val obj = JSONObject(resp.body?.string().orEmpty())
-                    val ans = obj.optJSONArray("Answer") ?: return@runCatching listOf("Nenhum registro $type encontrado.")
+                    val ans = obj.optJSONArray("Answer") ?: return@runCatching listOf("No $type record found.")
                     val rows = mutableListOf<String>()
                     for (i in 0 until ans.length()) {
                         val r = ans.getJSONObject(i)
@@ -41,22 +53,47 @@ object DnsToolsEngine {
     private fun fallbackSystemDns(domain: String): List<String> {
         return runCatching {
             InetAddress.getAllByName(domain).map { it.hostAddress ?: it.toString() }
-        }.getOrDefault(listOf("Falha ao resolver $domain"))
+        }.getOrDefault(listOf("Failed to resolve $domain"))
     }
 
     suspend fun dnsAudit(domain: String): String = withContext(Dispatchers.IO) {
         val sb = StringBuilder()
-        listOf("A", "AAAA", "NS", "MX", "TXT", "SOA").forEach { type ->
+        val types = listOf("A", "AAAA", "CNAME", "NS", "MX", "TXT", "SOA")
+        var hasSpf = false
+        var hasNs = false
+        var hasSoa = false
+        types.forEach { type ->
             val res = dohLookup(domain, type)
+            if (type == "NS" && res.none { it.startsWith("No ") }) hasNs = true
+            if (type == "SOA" && res.none { it.startsWith("No ") }) hasSoa = true
+            if (type == "TXT" && res.any { it.contains("v=spf1", ignoreCase = true) }) hasSpf = true
             sb.append("[$type]\n")
             res.forEach { sb.append("  • $it\n") }
         }
+        val dmarc = dmarcLookup(domain)
+        val hasDmarc = dmarc.any { it.contains("v=DMARC1", ignoreCase = true) }
+        sb.append("\n[AUDIT SUMMARY]\n")
+        sb.append("  • NS: ${if (hasNs) "OK" else "MISSING"}\n")
+        sb.append("  • SOA: ${if (hasSoa) "OK" else "MISSING"}\n")
+        sb.append("  • SPF: ${if (hasSpf) "OK" else "NOT FOUND"}\n")
+        sb.append("  • DMARC: ${if (hasDmarc) "OK" else "NOT FOUND"}\n")
         sb.toString()
     }
 
     suspend fun dmarcLookup(domain: String): List<String> {
-        val target = if (domain.startsWith("_dmarc.")) domain else "_dmarc.${domain.trim()}"
-        return dohLookup(target, "TXT")
+        val clean = domain.trim()
+        val target = if (clean.startsWith("_dmarc.")) clean else "_dmarc.$clean"
+        val raw = dohLookup(target, "TXT")
+        val record = raw.firstOrNull { it.contains("v=DMARC1", ignoreCase = true) }
+        if (record == null) return raw + "Status: DMARC record missing or invalid."
+        val policy = Regex("""p=([a-zA-Z]+)""").find(record)?.groupValues?.getOrNull(1) ?: "unspecified"
+        val rua = Regex("""rua=([^;\s"]+)""").find(record)?.groupValues?.getOrNull(1) ?: "none"
+        return raw + listOf(
+            "--- Validation ---",
+            "Status: Valid DMARC1",
+            "Policy (p): $policy",
+            "Aggregate reports (rua): $rua"
+        )
     }
 
     suspend fun propagationCheck(domain: String, type: String = "A"): List<Pair<String, String>> =
@@ -64,11 +101,37 @@ object DnsToolsEngine {
             val resolvers = listOf(
                 "Cloudflare (1.1.1.1)" to "https://cloudflare-dns.com/dns-query",
                 "Google (8.8.8.8)" to "https://dns.google/resolve",
-                "Quad9 (9.9.9.9)" to "https://dns.quad9.net:5053/dns-query"
+                "Quad9 (9.9.9.9)" to "https://dns.quad9.net:5053/dns-query",
+                "Alibaba (223.5.5.5)" to "https://dns.alidns.com/resolve"
             )
             resolvers.map { (name, url) ->
                 val ans = dohLookup(domain, type, url).joinToString(" | ")
                 name to ans
             }
         }
+
+    suspend fun benchmarkDnsServers(): List<DnsBenchmarkItem> = withContext(Dispatchers.IO) {
+        val servers = listOf(
+            Triple("Cloudflare", "1.1.1.1", "1.0.0.1"),
+            Triple("Google", "8.8.8.8", "8.8.4.4"),
+            Triple("Quad9", "9.9.9.9", "149.112.112.112"),
+            Triple("OpenDNS", "208.67.222.222", "208.67.220.220"),
+            Triple("AdGuard", "94.140.14.14", "94.140.15.15")
+        )
+        coroutineScope {
+            servers.map { (name, p1, p2) ->
+                async {
+                    val t0 = System.nanoTime()
+                    val ok = runCatching {
+                        Socket().use { s ->
+                            s.connect(InetSocketAddress(p1, 53), 1500)
+                            true
+                        }
+                    }.getOrDefault(false)
+                    val ms = if (ok) (System.nanoTime() - t0) / 1_000_000.0 else null
+                    DnsBenchmarkItem(name = name, primaryIp = p1, secondaryIp = p2, latencyMs = ms)
+                }
+            }.awaitAll().sortedBy { it.latencyMs ?: Double.MAX_VALUE }
+        }
+    }
 }

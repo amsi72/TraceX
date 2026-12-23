@@ -5,16 +5,20 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import com.tracex.app.data.prefs.SettingsStore
+import com.tracex.app.engine.UpdateChecker
 import com.tracex.app.navigation.AppNavGraph
 import com.tracex.app.ui.theme.AppThemeMode
 import com.tracex.app.ui.theme.TraceXTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -42,7 +46,28 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by settings.themeMode.collectAsState(initial = AppThemeMode.DARK)
+            val autoUpdate by settings.autoUpdateEnabled.collectAsState(initial = true)
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(autoUpdate) {
+                if (autoUpdate) {
+                    val lastCheck = settings.lastUpdateCheck.first()
+                    val now = System.currentTimeMillis()
+                    if (now - lastCheck >= 24L * 60L * 60L * 1000L) {
+                        settings.setLastUpdateCheck(now)
+                        UpdateChecker.checkLatestRelease().onSuccess { rel ->
+                            if (rel.isNewer) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.update_available, rel.versionTag),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            }
+
             TraceXTheme(themeMode = themeMode) {
                 AppNavGraph(
                     startRoute = initialRoute,

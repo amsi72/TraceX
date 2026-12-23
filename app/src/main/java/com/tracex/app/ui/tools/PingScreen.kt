@@ -28,6 +28,9 @@ import com.tracex.app.ui.components.TerminalOutputBox
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
+import com.tracex.app.ui.theme.traceXFilterChipColors
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,10 +48,21 @@ fun PingScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host ou IP") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.host_or_ip)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ICMP", "TCP", "HTTP", "HTTPS").forEach { p ->
-                    FilterChip(selected = proto == p, onClick = { proto = p }, label = { Text(p) })
+                    FilterChip(
+                        selected = proto == p,
+                        onClick = { proto = p },
+                        label = { Text(p) },
+                        colors = traceXFilterChipColors()
+                    )
                 }
             }
             Button(
@@ -62,6 +76,7 @@ fun PingScreen(onBack: () -> Unit) {
                         }
                     }
                 },
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (job?.isActive == true) stringResource(R.string.stop) else stringResource(R.string.start)) }
             TerminalOutputBox(lines = lines, modifier = Modifier.weight(1f))
@@ -81,7 +96,13 @@ fun VisualPingScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host alvo") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.target_host)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 onClick = {
                     if (job?.isActive == true) {
@@ -98,14 +119,15 @@ fun VisualPingScreen(onBack: () -> Unit) {
                         }
                     }
                 },
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (job?.isActive == true) stringResource(R.string.stop) else stringResource(R.string.start)) }
 
             val avg = if (samples.isNotEmpty()) samples.average() else 0.0
-            SectionCard("LATÊNCIA EM TEMPO REAL (ms)") {
+            SectionCard(stringResource(R.string.visual_ping_title)) {
                 PingLineChart(samples = samples.toList(), averageLine = avg, height = 180.dp)
-                DetailRow("Último", "%.1f ms".format(samples.lastOrNull() ?: 0.0))
-                DetailRow("Média", "%.1f ms".format(avg))
+                DetailRow(stringResource(R.string.label_last), "%.1f ms".format(samples.lastOrNull() ?: 0.0))
+                DetailRow(stringResource(R.string.label_average), "%.1f ms".format(avg))
             }
         }
     }

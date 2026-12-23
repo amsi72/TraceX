@@ -32,6 +32,8 @@ import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.engine.UpnpDevice
 import com.tracex.app.engine.UpnpEngine
 import com.tracex.app.ui.components.TraceXTopBar
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,8 +52,11 @@ fun UpnpScanScreen(onBack: () -> Unit) {
             Button(
                 onClick = { scope.launch { loading = true; devices = engine.discover(); loading = false } },
                 enabled = !loading,
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (loading) "Procurando UPnP..." else "Descobrir dispositivos UPnP") }
+            ) {
+                Text(if (loading) stringResource(R.string.upnp_scanning) else stringResource(R.string.upnp_discover))
+            }
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(devices) { d ->
@@ -82,8 +87,8 @@ fun BonjourScanScreen(onBack: () -> Unit) {
         ) {
             items(services) { s ->
                 SectionCard(s.name) {
-                    DetailRow("Serviço", s.type)
-                    DetailRow("Endereço", "${s.host}:${s.port}")
+                    DetailRow(stringResource(R.string.bonjour_service), s.type)
+                    DetailRow(stringResource(R.string.bonjour_address), "${s.host}:${s.port}")
                 }
             }
         }
@@ -98,18 +103,28 @@ fun IpLookupScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_ip_lookup), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("IP ou Domínio") }, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { scope.launch { info = ToolsEngine.lookupIpGeo(target) } }, modifier = Modifier.fillMaxWidth()) {
-                Text("Consultar Geolocalização")
+            OutlinedTextField(
+                value = target,
+                onValueChange = { target = it },
+                label = { Text(stringResource(R.string.ip_or_domain)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { scope.launch { info = ToolsEngine.lookupIpGeo(target) } },
+                colors = traceXPrimaryButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.ip_lookup_action))
             }
             info?.let { g ->
                 SectionCard(g.query) {
-                    DetailRow("País", g.country)
-                    DetailRow("Região", g.region)
-                    DetailRow("Cidade", g.city)
+                    DetailRow(stringResource(R.string.geo_country), g.country)
+                    DetailRow(stringResource(R.string.geo_region), g.region)
+                    DetailRow(stringResource(R.string.geo_city), g.city)
                     DetailRow("ISP", g.isp)
                     DetailRow("ASN", g.asn)
-                    DetailRow("Coordenadas", "${g.lat ?: "--"}, ${g.lon ?: "--"}")
+                    DetailRow(stringResource(R.string.geo_coords), "${g.lat ?: "--"}, ${g.lon ?: "--"}")
                 }
             }
         }
@@ -123,8 +138,14 @@ fun MacLookupScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_mac_lookup), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = mac, onValueChange = { mac = it }, label = { Text("Endereço MAC") }, modifier = Modifier.fillMaxWidth())
-            SectionCard("FABRICANTE (OFFLINE)") {
+            OutlinedTextField(
+                value = mac,
+                onValueChange = { mac = it },
+                label = { Text(stringResource(R.string.mac_address)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            SectionCard(stringResource(R.string.mac_vendor_offline)) {
                 Text(vendor, fontSize = 15.sp)
             }
         }
@@ -139,7 +160,13 @@ fun HostIpConverterScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_host_converter), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = input, onValueChange = { input = it }, label = { Text("Hostname ou IP") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = { Text(stringResource(R.string.host_or_ip)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 onClick = {
                     scope.launch {
@@ -147,14 +174,15 @@ fun HostIpConverterScreen(onBack: () -> Unit) {
                             runCatching {
                                 val addrs = InetAddress.getAllByName(input.trim())
                                 addrs.joinToString("\n") { "${it.canonicalHostName} -> ${it.hostAddress}" }
-                            }.getOrElse { "Erro: ${it.message}" }
+                            }.getOrElse { "Error: ${it.message}" }
                         }
                     }
                 },
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Converter") }
+            ) { Text(stringResource(R.string.convert_action)) }
             if (result.isNotBlank()) {
-                SectionCard("RESULTADO") { Text(result, fontSize = 13.sp) }
+                SectionCard(stringResource(R.string.result_section)) { Text(result, fontSize = 13.sp) }
             }
         }
     }

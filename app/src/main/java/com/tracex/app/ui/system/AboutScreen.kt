@@ -2,6 +2,8 @@ package com.tracex.app.ui.system
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -24,7 +26,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,10 +54,14 @@ import com.tracex.app.R
 import com.tracex.app.data.prefs.SettingsStore
 import com.tracex.app.engine.UpdateChecker
 import com.tracex.app.ui.components.TraceXCloseOnlyTopBar
+import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.launch
 
 @Composable
-fun AboutScreen(onClose: () -> Unit) {
+fun AboutScreen(
+    onClose: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit = {}
+) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
     val scope = rememberCoroutineScope()
@@ -66,6 +71,7 @@ fun AboutScreen(onClose: () -> Unit) {
     val checkingText = stringResource(R.string.update_checking)
     val upToDateText = stringResource(R.string.update_up_to_date)
     val errorText = stringResource(R.string.update_error)
+    val installPermissionText = stringResource(R.string.update_install_permission)
 
     fun openUrl(url: String) {
         runCatching {
@@ -106,7 +112,7 @@ fun AboutScreen(onClose: () -> Unit) {
                 openUrl("mailto:amsi72@111072.xyz?subject=TraceX%20Feedback")
             }
             AboutActionRow(Icons.Default.Policy, stringResource(R.string.about_privacy)) {
-                openUrl("https://github.com/amsi72/TraceX/blob/main/PRIVACY.md")
+                onOpenPrivacyPolicy()
             }
 
             Row(
@@ -114,14 +120,11 @@ fun AboutScreen(onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Update, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Text(stringResource(R.string.about_auto_update), fontSize = 15.sp)
-                }
+                Text(stringResource(R.string.about_auto_update), fontSize = 15.sp)
                 Switch(
                     checked = autoUpdate,
-                    onCheckedChange = { scope.launch { settings.setAutoUpdateEnabled(it) } }
+                    onCheckedChange = { scope.launch { settings.setAutoUpdateEnabled(it) } },
+                    colors = traceXSwitchColors()
                 )
             }
 
@@ -131,8 +134,20 @@ fun AboutScreen(onClose: () -> Unit) {
                     val res = UpdateChecker.checkLatestRelease()
                     res.onSuccess { rel ->
                         if (rel.isNewer && !rel.apkDownloadUrl.isNullOrBlank()) {
-                            val dl = UpdateChecker.downloadAndInstallApk(context, rel.apkDownloadUrl)
-                            if (dl.isFailure) openUrl(rel.htmlUrl)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                                Toast.makeText(context, installPermissionText, Toast.LENGTH_LONG).show()
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            } else {
+                                val dl = UpdateChecker.downloadAndInstallApk(context, rel.apkDownloadUrl)
+                                if (dl.isFailure) openUrl(rel.htmlUrl)
+                            }
                         } else if (rel.isNewer) {
                             openUrl(rel.htmlUrl)
                         } else {

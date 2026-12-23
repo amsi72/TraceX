@@ -3,6 +3,9 @@ package com.tracex.app.engine
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class DnsVpnService : VpnService() {
 
@@ -10,9 +13,10 @@ class DnsVpnService : VpnService() {
         const val EXTRA_DNS_1 = "extra_dns_1"
         const val EXTRA_DNS_2 = "extra_dns_2"
         const val ACTION_STOP = "com.tracex.app.STOP_DNS_VPN"
-        @Volatile
-        var isRunning: Boolean = false
-            private set
+        private val _isRunningFlow = MutableStateFlow(false)
+        val isRunningFlow: StateFlow<Boolean> = _isRunningFlow.asStateFlow()
+        val isRunning: Boolean
+            get() = _isRunningFlow.value
     }
 
     private var vpnInterface: ParcelFileDescriptor? = null
@@ -32,7 +36,9 @@ class DnsVpnService : VpnService() {
                 .addDnsServer(dns1)
             if (dns2.isNotBlank()) builder.addDnsServer(dns2)
             vpnInterface = builder.establish()
-            isRunning = vpnInterface != null
+            _isRunningFlow.value = vpnInterface != null
+        }.onFailure {
+            _isRunningFlow.value = false
         }
         return START_STICKY
     }
@@ -40,7 +46,7 @@ class DnsVpnService : VpnService() {
     private fun stopVpn() {
         runCatching { vpnInterface?.close() }
         vpnInterface = null
-        isRunning = false
+        _isRunningFlow.value = false
         stopSelf()
     }
 

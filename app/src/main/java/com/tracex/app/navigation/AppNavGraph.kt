@@ -17,8 +17,12 @@ import com.tracex.app.ui.network.UpnpScanScreen
 import com.tracex.app.ui.network.WifiAnalyzeScreen
 import com.tracex.app.ui.remote.RemoteHubScreen
 import com.tracex.app.ui.system.AboutScreen
+import com.tracex.app.ui.system.DocumentationScreen
 import com.tracex.app.ui.system.FavoriteHostsScreen
+import com.tracex.app.ui.system.LicensesScreen
+import com.tracex.app.ui.system.PolicyWebViewScreen
 import com.tracex.app.ui.system.SettingsScreen
+import com.tracex.app.ui.system.ShortcutManagerScreen
 import com.tracex.app.ui.system.SupportScreen
 import com.tracex.app.ui.tools.DnsToolsScreen
 import com.tracex.app.ui.tools.IpCalcScreen
@@ -65,7 +69,8 @@ fun AppNavGraph(
         composable("visual_ping") { VisualPingScreen(onBack = back) }
         composable("traceroute") { TracerouteScreen(onBack = back) }
         composable("port_scan") { PortScanScreen(onBack = back) }
-        composable("speed_test") { SpeedTestScreen(onBack = back) }
+        composable("speed_test") { SpeedTestScreen(onBack = back, initialShowHistory = false) }
+        composable("speed_test_history") { SpeedTestScreen(onBack = back, initialShowHistory = true) }
         composable("dns_tools") { DnsToolsScreen(onBack = back) }
         composable("whois") { WhoisScreen(onBack = back) }
         composable("ip_calc") { IpCalcScreen(onBack = back) }
@@ -75,10 +80,24 @@ fun AppNavGraph(
         composable("remote_hub") { RemoteHubScreen(onBack = back) }
         composable("dev_utils") { DevToolsScreen(onBack = back) }
         composable("favorites") { FavoriteHostsScreen(onBack = back) }
+        composable("shortcuts") { ShortcutManagerScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
+        composable("docs") { DocumentationScreen(onBack = back) }
+        composable("licenses") { LicensesScreen(onBack = back) }
+        composable("policy") {
+            PolicyWebViewScreen(
+                url = "https://github.com/amsi72/TraceX/blob/main/PRIVACY.md",
+                onBack = back
+            )
+        }
         composable("settings") {
             SettingsScreen(onBack = back, onChangeLanguage = onChangeLanguage, onNavigate = { nav.navigate(it) })
         }
         composable("support") { SupportScreen(onClose = back) }
-        composable("about") { AboutScreen(onClose = back) }
+        composable("about") {
+            AboutScreen(
+                onClose = back,
+                onOpenPrivacyPolicy = { nav.navigate("policy") }
+            )
+        }
     }
 }

@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.tracex.app.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
@@ -22,9 +25,10 @@ class FtpServerService : Service() {
         const val CHANNEL_ID = "tracex_ftp_server"
         const val NOTIF_ID = 2002
         const val ACTION_STOP = "com.tracex.app.STOP_FTP_SERVER"
-        @Volatile
-        var isRunning: Boolean = false
-            private set
+        private val _isRunningFlow = MutableStateFlow(false)
+        val isRunningFlow: StateFlow<Boolean> = _isRunningFlow.asStateFlow()
+        val isRunning: Boolean
+            get() = _isRunningFlow.value
         @Volatile
         var activePort: Int = 2121
             private set
@@ -41,8 +45,8 @@ class FtpServerService : Service() {
         createChannel()
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_about_logo)
-            .setContentTitle("TraceX Servidor FTP")
-            .setContentText("Escutando na porta $activePort")
+            .setContentTitle(getString(R.string.tool_ftp_server))
+            .setContentText(getString(R.string.ftp_server_listening, activePort))
             .setOngoing(true)
             .build()
         startForeground(NOTIF_ID, notif)
@@ -57,13 +61,13 @@ class FtpServerService : Service() {
     }
 
     private fun startLoop() {
-        if (isRunning) return
-        isRunning = true
+        if (_isRunningFlow.value) return
+        _isRunningFlow.value = true
         thread(name = "TraceXFtpServer") {
             runCatching {
                 ServerSocket(activePort).use { ss ->
                     serverSocket = ss
-                    while (isRunning) {
+                    while (_isRunningFlow.value) {
                         val sock = ss.accept()
                         thread {
                             runCatching {
@@ -72,7 +76,7 @@ class FtpServerService : Service() {
                                     val br = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
                                     sendLine(writer, "220 TraceX FTP Server Ready")
                                     var line = br.readLine()
-                                    while (line != null && isRunning) {
+                                    while (line != null && _isRunningFlow.value) {
                                         val upper = line.uppercase()
                                         when {
                                             upper.startsWith("USER") -> sendLine(writer, "331 User OK, need password")
@@ -94,12 +98,12 @@ class FtpServerService : Service() {
                     }
                 }
             }
-            isRunning = false
+            _isRunningFlow.value = false
         }
     }
 
     private fun stopServer() {
-        isRunning = false
+        _isRunningFlow.value = false
         runCatching { serverSocket?.close() }
         serverSocket = null
         stopSelf()

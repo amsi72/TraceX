@@ -28,6 +28,9 @@ import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
+import com.tracex.app.ui.theme.traceXOutlinedButtonColors
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -44,10 +47,28 @@ fun PortScanScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("IP ou Host") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.host_or_ip)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = startPort, onValueChange = { startPort = it }, label = { Text("Início") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = endPort, onValueChange = { endPort = it }, label = { Text("Fim") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(
+                    value = startPort,
+                    onValueChange = { startPort = it },
+                    label = { Text(stringResource(R.string.port_start)) },
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = endPort,
+                    onValueChange = { endPort = it },
+                    label = { Text(stringResource(R.string.port_end)) },
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.weight(1f)
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -59,8 +80,9 @@ fun PortScanScreen(onBack: () -> Unit) {
                         }
                     },
                     enabled = !scanning,
+                    colors = traceXOutlinedButtonColors(),
                     modifier = Modifier.weight(1f)
-                ) { Text("Portas Comuns") }
+                ) { Text(stringResource(R.string.port_common)) }
 
                 Button(
                     onClick = {
@@ -73,14 +95,15 @@ fun PortScanScreen(onBack: () -> Unit) {
                         }
                     },
                     enabled = !scanning,
+                    colors = traceXPrimaryButtonColors(),
                     modifier = Modifier.weight(1f)
-                ) { Text(if (scanning) "Varrendo..." else "Varrer Faixa") }
+                ) { Text(if (scanning) stringResource(R.string.port_scanning) else stringResource(R.string.port_scan_range)) }
             }
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(openPorts) { res ->
-                    SectionCard("Porta ${res.port} ABERTA") {
-                        DetailRow("Serviço", res.service)
+                    SectionCard(stringResource(R.string.port_open_title, res.port)) {
+                        DetailRow(stringResource(R.string.bonjour_service), res.service)
                     }
                 }
             }

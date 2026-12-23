@@ -44,6 +44,8 @@ import com.tracex.app.engine.FullNetworkDetails
 import com.tracex.app.engine.InterfaceSnapshot
 import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.ui.components.TraceXTopBar
+import com.tracex.app.ui.theme.traceXOutlinedButtonColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -90,16 +92,16 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                SectionCard("CONEXÃO ATIVA") {
-                    DetailRow("Transporte", d?.activeTransport ?: "--")
+                SectionCard(stringResource(R.string.net_active_connection)) {
+                    DetailRow(stringResource(R.string.net_transport), d?.activeTransport ?: "--")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("IP Externo (IPv4): $extV4", fontSize = 13.sp)
+                        Text("${stringResource(R.string.net_external_v4)}: $extV4", fontSize = 13.sp)
                         TextButton(onClick = { scope.launch { extV4 = engine.fetchExternalIp(false) } }) {
-                            Text("Atualizar")
+                            Text(stringResource(R.string.refresh))
                         }
                     }
                     Row(
@@ -107,9 +109,9 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("IP Externo (IPv6): $extV6", fontSize = 13.sp)
+                        Text("${stringResource(R.string.net_external_v6)}: $extV6", fontSize = 13.sp)
                         TextButton(onClick = { scope.launch { extV6 = engine.fetchExternalIp(true) } }) {
-                            Text("Atualizar")
+                            Text(stringResource(R.string.refresh))
                         }
                     }
                 }
@@ -135,25 +137,29 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                     ) {
                         DetailRow("SSID", d.wifiSsid)
                         DetailRow("BSSID", d.wifiBssid)
-                        DetailRow("Fabricante", d.wifiVendor)
-                        DetailRow("Canal / Freq.", "${d.wifiChannel} (${d.wifiFreqMhz} MHz)")
-                        DetailRow("Padrão Wi-Fi", d.wifiStandard)
-                        DetailRow("Velocidade (Down / Up)", "${d.wifiLinkDownMbps} / ${d.wifiLinkUpMbps} Mbps")
-                        DetailRow("Máx. Suportada (Down / Up)", "${d.wifiMaxDownMbps} / ${d.wifiMaxUpMbps} Mbps")
-                        DetailRow("Sinal", "${d.wifiRssi} dBm")
-                        DetailRow("Servidor DHCP", d.dhcpServer)
-                        DetailRow("Lease DHCP", NetworkInfoEngine.formatLease(d.dhcpLeaseSeconds))
+                        DetailRow(stringResource(R.string.wifi_vendor), d.wifiVendor)
+                        DetailRow(stringResource(R.string.net_channel_freq), "${d.wifiChannel} (${d.wifiFreqMhz} MHz)")
+                        DetailRow(stringResource(R.string.wifi_standard), d.wifiStandard)
+                        DetailRow(stringResource(R.string.wifi_speed_down_up), "${d.wifiLinkDownMbps} / ${d.wifiLinkUpMbps} Mbps")
+                        DetailRow(stringResource(R.string.wifi_max_speed), "${d.wifiMaxDownMbps} / ${d.wifiMaxUpMbps} Mbps")
+                        DetailRow(stringResource(R.string.net_signal), "${d.wifiRssi} dBm")
+                        DetailRow(stringResource(R.string.net_dhcp_server), d.dhcpServer)
+                        DetailRow(stringResource(R.string.wifi_dhcp_lease), NetworkInfoEngine.formatLease(d.dhcpLeaseSeconds))
                         if (d.wifiInterface.gateway != "N/A") {
                             Spacer(Modifier.height(6.dp))
-                            Button(onClick = { onOpenRouter(d.wifiInterface.gateway) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Abrir Roteador (${d.wifiInterface.gateway})")
+                            Button(
+                                onClick = { onOpenRouter(d.wifiInterface.gateway) },
+                                colors = traceXPrimaryButtonColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.net_open_router, d.wifiInterface.gateway))
                             }
                         }
                     }
                 }
                 item {
                     InterfaceCard(
-                        title = "DADOS MÓVEIS",
+                        title = stringResource(R.string.net_mobile_data),
                         snap = d.cellInterface,
                         onOpenSettings = {
                             runCatching { context.startActivity(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -162,25 +168,25 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                         d.cellularSims.forEach { sim ->
                             Spacer(Modifier.height(6.dp))
                             Text(sim.slotLabel, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                            DetailRow("Operadora / SIM", "${sim.operatorName} / ${sim.simOperatorName}")
+                            DetailRow("Carrier / SIM", "${sim.operatorName} / ${sim.simOperatorName}")
                             DetailRow("SIM MCC/MNC", sim.simMccMnc)
-                            DetailRow("Rede MCC/MNC", sim.netMccMnc)
-                            DetailRow("Tipo / Estado", "${sim.networkType} • ${sim.dataState}")
-                            DetailRow("Roaming", if (sim.isRoaming) "Sim" else "Não")
-                            DetailRow("Sinal / Cell / PCI", "${sim.signalDbm} dBm • CID ${sim.cellId} • PCI ${sim.pci}")
+                            DetailRow("Net MCC/MNC", sim.netMccMnc)
+                            DetailRow("Type / State", "${sim.networkType} • ${sim.dataState}")
+                            DetailRow("Roaming", if (sim.isRoaming) "Yes" else "No")
+                            DetailRow("Signal / Cell / PCI", "${sim.signalDbm} dBm • CID ${sim.cellId} • PCI ${sim.pci}")
                         }
                     }
                 }
                 item {
-                    SectionCard("TABELA DE ROTEAMENTO") {
-                        if (d.routingEntries.isEmpty()) Text("Sem rotas visíveis.", fontSize = 12.sp)
+                    SectionCard("ROUTING TABLE") {
+                        if (d.routingEntries.isEmpty()) Text("--", fontSize = 12.sp)
                         else d.routingEntries.forEach { r ->
                             Text(r, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         }
                     }
                 }
                 item {
-                    SectionCard("CONEXÕES ATIVAS") {
+                    SectionCard("ACTIVE SOCKETS") {
                         d.activeSockets.forEach { s ->
                             Text(s, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         }
@@ -199,15 +205,17 @@ private fun InterfaceCard(
     extra: @Composable () -> Unit = {}
 ) {
     SectionCard(title = title, headerAction = {
-        OutlinedButton(onClick = onOpenSettings) { Text("Configurações", fontSize = 11.sp) }
+        OutlinedButton(onClick = onOpenSettings, colors = traceXOutlinedButtonColors()) {
+            Text(stringResource(R.string.menu_settings), fontSize = 11.sp)
+        }
     }) {
-        DetailRow("Status", if (snap.isActive) "Ativa" else "Inativa")
+        DetailRow("Status", if (snap.isActive) stringResource(R.string.connected) else stringResource(R.string.disconnected))
         DetailRow("IPv4", snap.ipv4)
-        DetailRow("Máscara", snap.subnetMask)
+        DetailRow("Mask", snap.subnetMask)
         DetailRow("Gateway", snap.gateway)
         DetailRow("DNS", if (snap.dnsServers.isEmpty()) "N/A" else snap.dnsServers.joinToString(", "))
         DetailRow("IPv6", snap.ipv6)
-        DetailRow("Proxy HTTP", snap.httpProxy)
+        DetailRow("HTTP Proxy", snap.httpProxy)
         extra()
     }
 }

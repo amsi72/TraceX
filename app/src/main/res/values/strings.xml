@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TraceX</string>
     <string name="nav_home">Início</string>
@@ -8,6 +8,7 @@
     <string name="search_hint">Buscar ferramenta...</string>
     <string name="card_wifi_active">Wi-Fi Ativo</string>
     <string name="card_mobile_net">Rede Móvel</string>
+    <string name="card_sim_slot">SIM %1$d</string>
     <string name="card_latency">Latência</string>
     <string name="card_throughput">Rendimento</string>
     <string name="downdetector_title">Downdetector • Mais relatadas</string>
@@ -45,6 +46,9 @@
     <string name="menu_language">Alterar idioma</string>
     <string name="menu_support">Apoiar o projeto</string>
     <string name="menu_favorites">Hosts Favoritos</string>
+    <string name="menu_shortcuts">Atalhos Fixados</string>
+    <string name="menu_docs">Documentação</string>
+    <string name="menu_licenses">Licenças Open Source</string>
     <string name="menu_backup">Backup e Restauração</string>
     <string name="menu_settings">Configurações</string>
     <string name="menu_about">Sobre</string>
@@ -60,11 +64,14 @@
     <string name="start">Iniciar</string>
     <string name="stop">Parar</string>
     <string name="refresh">Atualizar</string>
+    <string name="back">Voltar</string>
     <string name="copy">Copiar</string>
     <string name="copied">Copiado</string>
     <string name="close">Fechar</string>
     <string name="save">Salvar</string>
     <string name="cancel">Cancelar</string>
+    <string name="ready">Pronto</string>
+    <string name="terminal_ready">&gt; Pronto...</string>
     <string name="disconnected">Desconectado</string>
     <string name="connected">Conectado</string>
     <string name="about_title">Sobre</string>
@@ -75,7 +82,7 @@
     <string name="about_auto_update">Verificação automática</string>
     <string name="about_check_update">Verificar atualização</string>
     <string name="about_changelog_title">Histórico de Versões</string>
-    <string name="about_changelog">v1.0 (2) — Correção da leitura de rotas em NetworkInfoEngine.kt (compatibilidade com RouteInfo no Android). v1.0 (1) — Lançamento oficial inicial do TraceX com painel ao vivo, bloco Downdetector, Analisador Wi-Fi 4/5/6/6E/7, Scanner LAN/UPnP/Bonjour, Speed Test (Velocímetro e Gráficos), Ping, Traceroute, Port Scanner, DNS, Acesso Remoto (SSH/Telnet/FTP/WoL) e Utilitários Dev.</string>
+    <string name="about_changelog">v1.0 (3) — Auditoria completa: mapa osmdroid no Traceroute, SSH interativo com barra de teclas, FTP/FTPS com upload/download SAF + editor remoto + visualizador de imagens, iPerf3 TCP/UDP, benchmark DNS, Wi-Fi Monitor ativo + filtros/throttling/MLO, Dev Utils completos, telas de Atalhos/Documentação/Licenças/Privacidade interna, checagem automática 24h, tema Material 3 completo e tradução 100%% PT/EN/ES.\nv1.0 (2) — Correção da leitura de rotas em NetworkInfoEngine.kt.\nv1.0 (1) — Lançamento oficial inicial do TraceX.</string>
     <string name="about_made_with">Feito com ❤️ para a comunidade por</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">Todos os direitos reservados.</string>
@@ -95,4 +102,158 @@
     <string name="update_available">Nova versão %1$s disponível!</string>
     <string name="update_download">Baixar e instalar</string>
     <string name="update_error">Não foi possível verificar atualizações.</string>
+    <string name="update_install_permission">Permita instalar apps desta fonte para atualizar o TraceX internamente.</string>
+
+    <!-- Wi-Fi Analyzer & Monitor -->
+    <string name="wifi_tab_scan">Varredura</string>
+    <string name="wifi_tab_data">Dados Wi-Fi</string>
+    <string name="wifi_tab_channels">Canais</string>
+    <string name="wifi_tab_radar">Radar</string>
+    <string name="wifi_tab_charts">Gráficos</string>
+    <string name="wifi_tab_stability">Estabilidade</string>
+    <string name="wifi_summary_section">RESUMO</string>
+    <string name="wifi_connected_label">Conectado</string>
+    <string name="wifi_detected_label">Redes detectadas</string>
+    <string name="wifi_add_network">Adicionar rede</string>
+    <string name="wifi_sort_signal">Sinal</string>
+    <string name="wifi_sort_name">A-Z</string>
+    <string name="wifi_sort_channel">Canal</string>
+    <string name="wifi_filter_all">Todas</string>
+    <string name="wifi_throttle_notice">Aviso: o Android limita varreduras Wi-Fi (4 scans a cada 2 min). Exibindo resultados mais recentes.</string>
+    <string name="wifi_tech_sheet">FICHA TÉCNICA WI-FI</string>
+    <string name="wifi_distance_fspl">Distância estimada (FSPL)</string>
+    <string name="wifi_standard">Padrão</string>
+    <string name="wifi_speed_down_up">Velocidade Down / Up</string>
+    <string name="wifi_max_speed">Máx. suportada</string>
+    <string name="wifi_best_channels">MELHORES CANAIS (%1$s)</string>
+    <string name="wifi_channel_num">Canal %1$d</string>
+    <string name="wifi_radar_title">RADAR DE SOBREPOSIÇÃO (%1$s)</string>
+    <string name="wifi_temporal_title">SINAL TEMPORAL (dBm)</string>
+    <string name="wifi_sound_alert">Alerta sonoro</string>
+    <string name="wifi_stability_test">Teste de estabilidade</string>
+    <string name="wifi_monitor_title">TraceX Wi-Fi Monitor</string>
+    <string name="wifi_monitor_active">Monitoramento local de sinal ativo</string>
+    <string name="wifi_monitor_summary">%1$s (%2$d dBm) • %3$d redes abertas</string>
+    <string name="wifi_monitor_toggle">Monitoramento em segundo plano</string>
+    <string name="wifi_vendor">Fabricante</string>
+    <string name="wifi_dhcp_lease">Lease DHCP</string>
+
+    <!-- Network & LAN -->
+    <string name="net_active_connection">CONEXÃO ATIVA</string>
+    <string name="net_transport">Transporte</string>
+    <string name="net_external_v4">IP Externo (IPv4)</string>
+    <string name="net_external_v6">IP Externo (IPv6)</string>
+    <string name="net_open_router">Abrir Roteador (%1$s)</string>
+    <string name="net_mobile_data">DADOS MÓVEIS</string>
+    <string name="net_dhcp_server">Servidor DHCP</string>
+    <string name="net_signal">Sinal</string>
+    <string name="net_channel_freq">Canal / Freq.</string>
+    <string name="lan_filter_hint">Filtrar IP, nome, MAC ou fabricante...</string>
+    <string name="lan_current_ip">IP atual: %1$s (%2$d)</string>
+    <string name="lan_remaining">%1$d restantes</string>
+    <string name="lan_ports">Portas: %1$s</string>
+    <string name="upnp_scanning">Procurando UPnP...</string>
+    <string name="upnp_discover">Descobrir dispositivos UPnP</string>
+    <string name="bonjour_service">Serviço</string>
+    <string name="bonjour_address">Endereço</string>
+    <string name="ip_or_domain">IP ou Domínio</string>
+    <string name="ip_lookup_action">Consultar Geolocalização</string>
+    <string name="geo_country">País</string>
+    <string name="geo_region">Região</string>
+    <string name="geo_city">Cidade</string>
+    <string name="geo_coords">Coordenadas</string>
+    <string name="mac_address">Endereço MAC</string>
+    <string name="mac_vendor_offline">FABRICANTE (OFFLINE)</string>
+    <string name="host_or_ip">Hostname ou IP</string>
+    <string name="convert_action">Converter</string>
+    <string name="result_section">RESULTADO</string>
+
+    <!-- Tools, Ping, Traceroute, DNS, Speed, NetStats -->
+    <string name="target_host">Host alvo</string>
+    <string name="visual_ping_title">LATÊNCIA EM TEMPO REAL (ms)</string>
+    <string name="label_last">Último</string>
+    <string name="label_average">Média</string>
+    <string name="traceroute_hop">Salto #%1$d — %2$s</string>
+    <string name="traceroute_location">Localização</string>
+    <string name="traceroute_map">Mapa de saltos</string>
+    <string name="port_start">Início</string>
+    <string name="port_end">Fim</string>
+    <string name="port_common">Portas Comuns</string>
+    <string name="port_scan_range">Varrer Faixa</string>
+    <string name="port_scanning">Varrendo...</string>
+    <string name="port_open_title">Porta %1$d ABERTA</string>
+    <string name="dns_domain">Domínio</string>
+    <string name="dns_run">Executar %1$s</string>
+    <string name="dns_vpn_enable">Ativar DNS Local (VPN)</string>
+    <string name="dns_vpn_disable">Desativar DNS Local</string>
+    <string name="dns_benchmark">Testar velocidade dos servidores DNS</string>
+    <string name="dns_benchmarking">Testando DNS...</string>
+    <string name="whois_action">Consultar Whois</string>
+    <string name="subnet_calc_title">CÁLCULO DE SUB-REDE</string>
+    <string name="web_crawler_action">Extrair Links</string>
+    <string name="iperf_server">Servidor iPerf3</string>
+    <string name="iperf_port">Porta</string>
+    <string name="iperf_start">Iniciar Teste (%1$s)</string>
+    <string name="netstats_boot_title">TRÁFEGO TOTAL DESDE O BOOT</string>
+    <string name="netstats_rx">Recebido (RX)</string>
+    <string name="netstats_tx">Enviado (TX)</string>
+    <string name="netstats_grant">Conceder Acesso ao Uso de Dados</string>
+    <string name="speed_history_empty">Nenhum teste salvo ainda.</string>
+
+    <!-- Remote Access & FTP -->
+    <string name="remote_mac">Endereço MAC</string>
+    <string name="remote_broadcast">IP Broadcast</string>
+    <string name="remote_send_wol">Enviar Magic Packet</string>
+    <string name="remote_host">Host</string>
+    <string name="remote_port">Porta</string>
+    <string name="remote_user">Usuário</string>
+    <string name="remote_pass">Senha</string>
+    <string name="remote_command">Comando</string>
+    <string name="remote_connect_ssh">Conectar SSH</string>
+    <string name="remote_disconnect">Desconectar</string>
+    <string name="remote_execute">Executar</string>
+    <string name="remote_connect_telnet">Conectar Telnet</string>
+    <string name="remote_send">Enviar</string>
+    <string name="remote_connect_ftp">Conectar FTP</string>
+    <string name="remote_ftps_tls">Usar FTPS (TLS)</string>
+    <string name="remote_upload">Enviar arquivo</string>
+    <string name="remote_download">Baixar</string>
+    <string name="remote_edit">Editar</string>
+    <string name="remote_view">Ver</string>
+    <string name="remote_parent_dir">.. (pasta anterior)</string>
+    <string name="remote_ftp_editor_title">Editor Remoto: %1$s</string>
+    <string name="remote_ftp_image_title">Imagem Remota: %1$s</string>
+    <string name="ftp_server_start">Iniciar Servidor FTP</string>
+    <string name="ftp_server_stop">Parar Servidor FTP</string>
+    <string name="ftp_server_local_port">Porta Local</string>
+    <string name="ftp_server_listening">Escutando na porta %1$d</string>
+
+    <!-- Dev Utils -->
+    <string name="dev_input">Entrada</string>
+    <string name="dev_encode">Codificar</string>
+    <string name="dev_decode">Decodificar</string>
+    <string name="dev_url_safe">URL-safe</string>
+    <string name="dev_to_hex">Para Hex</string>
+    <string name="dev_from_hex">De Hex</string>
+    <string name="dev_gen_hashes">Gerar Hashes (Texto)</string>
+    <string name="dev_hash_file">Hash de Arquivo</string>
+    <string name="dev_gen_uuids">Gerar UUIDs</string>
+    <string name="dev_uppercase">Maiúsculas</string>
+    <string name="dev_hyphens">Com hífens</string>
+    <string name="dev_digits">Números</string>
+    <string name="dev_symbols">Símbolos</string>
+    <string name="dev_pass_length">Tamanho: %1$d (%2$d bits)</string>
+    <string name="dev_gen_passwords">Gerar Senhas Seguras</string>
+
+    <!-- System: Backup, Favorites, Shortcuts, Docs, Licenses -->
+    <string name="backup_export_btn">Exportar JSON</string>
+    <string name="backup_import_btn">Importar JSON</string>
+    <string name="backup_exported_count">Exportados %1$d registros.</string>
+    <string name="backup_imported_count">Importados %1$d registros.</string>
+    <string name="fav_name">Nome</string>
+    <string name="fav_save">Salvar Favorito</string>
+    <string name="fav_destination">Destino</string>
+    <string name="shortcut_pin">Fixar atalho</string>
+    <string name="shortcut_empty">Nenhum atalho fixado. Escolha ferramentas abaixo para acesso rápido.</string>
+    <string name="docs_overview">O TraceX é uma suíte gratuita, sem anúncios e sem telemetria para diagnóstico de rede, acesso remoto e utilitários de desenvolvimento.\n\n• Diagnóstico Local &amp; Wi-Fi 360: detalhes IPv4/IPv6, Dual-SIM, analisador Wi-Fi 4/5/6/6E/7 (320 MHz e MLO), scanner LAN/UPnP/Bonjour, IP/MAC Lookup e conversor Host/IP.\n• Ferramentas &amp; DNS: Ping (ICMP/TCP/HTTP/HTTPS), Ping Visual, Traceroute com mapa, DNS Lookup/Audit/DMARC/Propagation, DNS Changer via VPN local, Web Crawler, Whois, Port Scanner, Calculadora IP, iPerf3 (TCP/UDP), Teste de Velocidade e Estatísticas de Rede.\n• Acesso Remoto: Wake-on-LAN, SSH interativo com barra de teclas, Telnet, Cliente FTP/FTPS (upload/download, editor e imagens) e Servidor FTP local.\n• Utilitários Dev: URL, Base64 (padrão e URL-safe), Hex, Hash (MD5/SHA-1/256/384/512 de texto ou arquivo), UUID e Gerador de Senhas.</string>
 </resources>

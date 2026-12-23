@@ -54,7 +54,10 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SpeedTestScreen(onBack: () -> Unit) {
+fun SpeedTestScreen(
+    onBack: () -> Unit,
+    initialShowHistory: Boolean = false
+) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
     val db = remember { AppDatabase.getInstance(context) }
@@ -62,7 +65,7 @@ fun SpeedTestScreen(onBack: () -> Unit) {
 
     val viewMode by settings.speedViewMode.collectAsState(initial = "GAUGE")
     val history by db.speedRecordDao().observeAll().collectAsState(initial = emptyList())
-    var showHistory by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(initialShowHistory) }
 
     var progress by remember {
         mutableStateOf(SpeedProgress(SpeedPhase.IDLE, 0.0, 0.0, 0.0, 0.0, 0.0, emptyList(), emptyList()))
@@ -72,11 +75,11 @@ fun SpeedTestScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TraceXTopBar(
-                title = stringResource(R.string.tool_speed_test),
+                title = stringResource(if (showHistory) R.string.nav_history else R.string.tool_speed_test),
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = { showHistory = !showHistory }) {
-                        Icon(Icons.Default.History, contentDescription = "Histórico")
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.nav_history))
                     }
                 }
             )
@@ -88,11 +91,22 @@ fun SpeedTestScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(history) { rec ->
-                    SectionCard(fmt.format(Date(rec.timestamp))) {
-                        DetailRow("Download", "%.1f Mbps (%.1f MB/s)".format(rec.downloadMbps, rec.downloadMbps / 8.0))
-                        DetailRow("Upload", "%.1f Mbps (%.1f MB/s)".format(rec.uploadMbps, rec.uploadMbps / 8.0))
-                        DetailRow("Ping / Jitter", "%.1f ms / %.1f ms".format(rec.pingMs, rec.jitterMs))
+                if (history.isEmpty()) {
+                    item {
+                        SectionCard(stringResource(R.string.nav_history)) {
+                            Text(
+                                text = stringResource(R.string.speed_history_empty),
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(history) { rec ->
+                        SectionCard(fmt.format(Date(rec.timestamp))) {
+                            DetailRow("Download", "%.1f Mbps (%.1f MB/s)".format(rec.downloadMbps, rec.downloadMbps / 8.0))
+                            DetailRow("Upload", "%.1f Mbps (%.1f MB/s)".format(rec.uploadMbps, rec.uploadMbps / 8.0))
+                            DetailRow("Ping / Jitter", "%.1f ms / %.1f ms".format(rec.pingMs, rec.jitterMs))
+                        }
                     }
                 }
             }
@@ -106,12 +120,14 @@ fun SpeedTestScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilterChip(
                             selected = viewMode == "GAUGE",
+                            colors = com.tracex.app.ui.theme.traceXFilterChipColors(),
                             onClick = { scope.launch { settings.setSpeedViewMode("GAUGE") } },
                             label = { Text(stringResource(R.string.speed_view_gauge)) },
                             leadingIcon = { Icon(Icons.Default.Speed, null) }
                         )
                         FilterChip(
                             selected = viewMode == "CHARTS",
+                            colors = com.tracex.app.ui.theme.traceXFilterChipColors(),
                             onClick = { scope.launch { settings.setSpeedViewMode("CHARTS") } },
                             label = { Text(stringResource(R.string.speed_view_charts)) },
                             leadingIcon = { Icon(Icons.Default.ShowChart, null) }

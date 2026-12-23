@@ -6,6 +6,8 @@ import android.net.VpnService
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tracex.app.R
 import com.tracex.app.engine.AppUsageEntry
+import com.tracex.app.engine.DnsBenchmarkItem
 import com.tracex.app.engine.DnsToolsEngine
 import com.tracex.app.engine.DnsVpnService
 import com.tracex.app.engine.Iperf3Engine
@@ -43,6 +49,11 @@ import com.tracex.app.ui.components.TerminalOutputBox
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
+import com.tracex.app.ui.theme.traceXFilterChipColors
+import com.tracex.app.ui.theme.traceXOutlinedButtonColors
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -55,6 +66,10 @@ fun DnsToolsScreen(onBack: () -> Unit) {
     var output by remember { mutableStateOf<List<String>>(emptyList()) }
     var dns1 by remember { mutableStateOf("1.1.1.1") }
     var dns2 by remember { mutableStateOf("8.8.8.8") }
+    var benchmarks by remember { mutableStateOf<List<DnsBenchmarkItem>>(emptyList()) }
+    var benchmarking by remember { mutableStateOf(false) }
+
+    val vpnRunning by DnsVpnService.isRunningFlow.collectAsState()
 
     val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -67,17 +82,37 @@ fun DnsToolsScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_dns_tools), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 listOf("Lookup", "Audit", "DMARC", "Propag.", "Changer").forEach { m ->
-                    FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m) })
+                    FilterChip(
+                        selected = mode == m,
+                        colors = traceXFilterChipColors(),
+                        onClick = { mode = m },
+                        label = { Text(m) }
+                    )
                 }
             }
             if (mode == "Changer") {
-                OutlinedTextField(value = dns1, onValueChange = { dns1 = it }, label = { Text("DNS 1") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = dns2, onValueChange = { dns2 = it }, label = { Text("DNS 2") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = dns1,
+                    onValueChange = { dns1 = it },
+                    label = { Text("DNS 1") },
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dns2,
+                    onValueChange = { dns2 = it },
+                    label = { Text("DNS 2") },
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Button(
                     onClick = {
-                        if (DnsVpnService.isRunning) {
+                        if (vpnRunning) {
                             context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
                         } else {
                             val prep = VpnService.prepare(context)
@@ -89,14 +124,70 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                             )
                         }
                     },
+                    colors = traceXPrimaryButtonColors(),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (DnsVpnService.isRunning) "Desativar DNS Local" else "Ativar DNS Local (VPN)") }
+                ) {
+                    Text(
+                        if (vpnRunning) stringResource(R.string.dns_vpn_disable)
+                        else stringResource(R.string.dns_vpn_enable)
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            benchmarking = true
+                            benchmarks = DnsToolsEngine.benchmarkDnsServers()
+                            benchmarking = false
+                        }
+                    },
+                    enabled = !benchmarking,
+                    colors = traceXOutlinedButtonColors(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (benchmarking) stringResource(R.string.dns_benchmarking)
+                        else stringResource(R.string.dns_benchmark)
+                    )
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(benchmarks) { item ->
+                        SectionCard("${item.name} (${item.primaryIp})") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        dns1 = item.primaryIp
+                                        dns2 = item.secondaryIp
+                                    }
+                            ) {
+                                DetailRow(
+                                    item.secondaryIp,
+                                    item.latencyMs?.let { "%.1f ms".format(it) } ?: "Timeout"
+                                )
+                            }
+                        }
+                    }
+                }
             } else {
-                OutlinedTextField(value = domain, onValueChange = { domain = it }, label = { Text("Domínio") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = domain,
+                    onValueChange = { domain = it },
+                    label = { Text(stringResource(R.string.dns_domain)) },
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (mode == "Lookup") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("A", "AAAA", "MX", "TXT", "NS", "SOA").forEach { t ->
-                            FilterChip(selected = recordType == t, onClick = { recordType = t }, label = { Text(t) })
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("A", "AAAA", "CNAME", "MX", "TXT", "NS", "SOA").forEach { t ->
+                            FilterChip(
+                                selected = recordType == t,
+                                colors = traceXFilterChipColors(),
+                                onClick = { recordType = t },
+                                label = { Text(t) }
+                            )
                         }
                     }
                 }
@@ -111,8 +202,9 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                             }
                         }
                     },
+                    colors = traceXPrimaryButtonColors(),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Executar $mode") }
+                ) { Text(stringResource(R.string.dns_run, mode)) }
                 TerminalOutputBox(lines = output, modifier = Modifier.weight(1f))
             }
         }
@@ -127,10 +219,18 @@ fun WhoisScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_whois), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Domínio ou IP") }, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { scope.launch { lines = ToolsEngine.whoisQuery(query).lines() } }, modifier = Modifier.fillMaxWidth()) {
-                Text("Consultar Whois")
-            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text(stringResource(R.string.ip_or_domain)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { scope.launch { lines = ToolsEngine.whoisQuery(query).lines() } },
+                colors = traceXPrimaryButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.whois_action)) }
             TerminalOutputBox(lines = lines, modifier = Modifier.weight(1f))
         }
     }
@@ -143,8 +243,14 @@ fun IpCalcScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_ip_calc), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = cidr, onValueChange = { cidr = it }, label = { Text("IP/CIDR") }, modifier = Modifier.fillMaxWidth())
-            SectionCard("CÁLCULO DE SUB-REDE") {
+            OutlinedTextField(
+                value = cidr,
+                onValueChange = { cidr = it },
+                label = { Text("IP/CIDR") },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            SectionCard(stringResource(R.string.subnet_calc_title)) {
                 result.forEach { (k, v) -> DetailRow(k, v) }
             }
         }
@@ -159,10 +265,18 @@ fun WebCrawlerScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_web_crawler), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { scope.launch { links = WebCrawlerEngine.extractLinks(url) } }, modifier = Modifier.fillMaxWidth()) {
-                Text("Extrair Links")
-            }
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("URL") },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { scope.launch { links = WebCrawlerEngine.extractLinks(url) } },
+                colors = traceXPrimaryButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.web_crawler_action)) }
             TerminalOutputBox(lines = links, modifier = Modifier.weight(1f))
         }
     }
@@ -173,21 +287,60 @@ fun Iperf3Screen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var host by remember { mutableStateOf("192.168.1.1") }
     var port by remember { mutableStateOf("5201") }
+    var proto by remember { mutableStateOf("TCP") }
+    var job by remember { mutableStateOf<Job?>(null) }
     val lines = remember { mutableStateListOf<String>() }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_iperf3), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Servidor iPerf3") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = port, onValueChange = { port = it }, label = { Text("Porta") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.iperf_server)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = port,
+                onValueChange = { port = it },
+                label = { Text(stringResource(R.string.iperf_port)) },
+                colors = traceXOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("TCP", "UDP").forEach { p ->
+                    FilterChip(
+                        selected = proto == p,
+                        colors = traceXFilterChipColors(),
+                        onClick = { proto = p },
+                        label = { Text(p) }
+                    )
+                }
+            }
             Button(
                 onClick = {
-                    lines.clear()
-                    scope.launch {
-                        Iperf3Engine.runTcpThroughputTest(host, port.toIntOrNull() ?: 5201).collect { lines.add(it) }
+                    if (job?.isActive == true) {
+                        job?.cancel()
+                    } else {
+                        lines.clear()
+                        job = scope.launch {
+                            Iperf3Engine.runThroughputTest(
+                                host = host,
+                                port = port.toIntOrNull() ?: 5201,
+                                durationSec = 5,
+                                udp = proto == "UDP"
+                            ).collect { lines.add(it) }
+                        }
                     }
                 },
+                colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Iniciar Teste TCP") }
+            ) {
+                Text(
+                    if (job?.isActive == true) stringResource(R.string.stop)
+                    else stringResource(R.string.iperf_start, proto)
+                )
+            }
             TerminalOutputBox(lines = lines, modifier = Modifier.weight(1f))
         }
     }
@@ -211,9 +364,9 @@ fun NetStatsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                SectionCard("TRÁFEGO TOTAL DESDE O BOOT") {
-                    DetailRow("Recebido (RX)", "%.2f MB".format(total.first / 1_048_576.0))
-                    DetailRow("Enviado (TX)", "%.2f MB".format(total.second / 1_048_576.0))
+                SectionCard(stringResource(R.string.netstats_boot_title)) {
+                    DetailRow(stringResource(R.string.netstats_rx), "%.2f MB".format(total.first / 1_048_576.0))
+                    DetailRow(stringResource(R.string.netstats_tx), "%.2f MB".format(total.second / 1_048_576.0))
                 }
             }
             if (!hasPerm) {
@@ -224,8 +377,9 @@ fun NetStatsScreen(onBack: () -> Unit) {
                                 context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         },
+                        colors = traceXPrimaryButtonColors(),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Conceder Acesso ao Uso de Dados") }
+                    ) { Text(stringResource(R.string.netstats_grant)) }
                 }
             } else {
                 items(apps) { app ->

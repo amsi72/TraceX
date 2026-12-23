@@ -21,6 +21,7 @@ class SettingsStore(private val context: Context) {
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
         private val KEY_SPEED_VIEW_MODE = stringPreferencesKey("speed_view_mode")
         private val KEY_WIFI_BEEP = booleanPreferencesKey("wifi_beep")
+        private val KEY_WIFI_MONITOR = booleanPreferencesKey("wifi_monitor")
         private const val SYNC_PREFS = "tracex_sync_prefs"
     }
 
@@ -40,12 +41,20 @@ class SettingsStore(private val context: Context) {
         prefs[KEY_AUTO_UPDATE] ?: true
     }
 
+    val lastUpdateCheck: Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[KEY_LAST_UPDATE_CHECK] ?: 0L
+    }
+
     val speedViewMode: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_SPEED_VIEW_MODE] ?: "GAUGE"
     }
 
     val wifiBeepEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_WIFI_BEEP] ?: false
+    }
+
+    val wifiMonitorEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_WIFI_MONITOR] ?: false
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
@@ -77,5 +86,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setWifiBeepEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_WIFI_BEEP] = enabled }
+    }
+
+    suspend fun setWifiMonitorEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_WIFI_MONITOR] = enabled }
     }
 }
