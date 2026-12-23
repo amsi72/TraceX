@@ -123,7 +123,7 @@ class WifiAnalyzerEngine(private val context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Pair(null, null)
         return runCatching {
             val ie = sr.informationElements.firstOrNull { it.id == 11 } ?: return Pair(null, null)
-            val buf = ie.bytes
+            val buf = ie.bytes.duplicate()
             if (buf.remaining() >= 5) {
                 val staLow = buf.get().toInt() and 0xFF
                 val staHigh = buf.get().toInt() and 0xFF

@@ -31,9 +31,9 @@ android {
 
             if (customKeystore != null && customKeystore.exists()) {
                 storeFile = customKeystore
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "tracex_amsi72_release"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "tracex"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "tracex_amsi72_release"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "tracex_amsi72_release"
+                keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "tracex"
+                keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "tracex_amsi72_release"
             } else {
                 storeFile = fallbackKeystore
                 storePassword = "tracex_amsi72_release"
@@ -93,7 +93,7 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling-preview)
+    implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)

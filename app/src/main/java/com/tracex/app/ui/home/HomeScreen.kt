@@ -166,10 +166,13 @@ fun HomeScreen(
         )
     }
 
-    val filteredTools = allTools.filter { item ->
-        val label = stringResource(item.titleRes)
-        searchQuery.isBlank() || label.contains(searchQuery, ignoreCase = true)
+    val resolvedLabels = mutableListOf<Pair<HomeToolItem, String>>()
+    for (item in allTools) {
+        resolvedLabels.add(item to stringResource(item.titleRes))
     }
+    val filteredTools = resolvedLabels
+        .filter { (_, label) -> searchQuery.isBlank() || label.contains(searchQuery, ignoreCase = true) }
+        .map { (item, _) -> item }
 
     Scaffold(
         topBar = {
@@ -520,7 +523,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    pair.forEach { tool ->
+                    for (tool in pair) {
                         ToolGridButton(
                             title = stringResource(tool.titleRes),
                             icon = tool.icon,
