@@ -14,8 +14,9 @@ data class BonjourServiceItem(
     val port: Int
 )
 
-object BonjourEngine {
-    val defaultServiceTypes = listOf(
+class BonjourEngine(private val context: Context) {
+
+    private val serviceTypes = listOf(
         "_http._tcp.",
         "_ssh._tcp.",
         "_printer._tcp.",
@@ -24,50 +25,52 @@ object BonjourEngine {
         "_smb._tcp."
     )
 
-    fun discoverServices(context: Context): Flow<BonjourServiceItem> = callbackFlow {
-        val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
-        if (nsdManager == null) {
-            close()
-            return@callbackFlow
-        }
-
+    fun discoverServices(): Flow<List<BonjourServiceItem>> = callbackFlow {
+        val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+        val discovered = LinkedHashMap<String, BonjourServiceItem>()
         val listeners = mutableListOf<NsdManager.DiscoveryListener>()
-        defaultServiceTypes.forEach { serviceType ->
+
+        serviceTypes.forEach { svcType ->
             val listener = object : NsdManager.DiscoveryListener {
-                override fun onDiscoveryStarted(regType: String) = Unit
+                override fun onDiscoveryStarted(regType: String) {}
                 override fun onServiceFound(service: NsdServiceInfo) {
-                    @Suppress("DEPRECATION")
+                    val key = "${service.serviceName}|${service.serviceType}"
+                    discovered[key] = BonjourServiceItem(
+                        name = service.serviceName,
+                        type = service.serviceType,
+                        host = "Resolvendo...",
+                        port = 0
+                    )
+                    trySend(discovered.values.toList())
                     runCatching {
-                        nsdManager.resolveService(service, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
-                            override fun onServiceResolved(resolved: NsdServiceInfo) {
+                        @Suppress("DEPRECATION")
+                        nsd.resolveService(service, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                                 @Suppress("DEPRECATION")
-                                val hostAddr = resolved.host?.hostAddress ?: "--"
-                                trySend(
-                                    BonjourServiceItem(
-                                        name = resolved.serviceName,
-                                        type = resolved.serviceType,
-                                        host = hostAddr,
-                                        port = resolved.port
-                                    )
+                                val ip = serviceInfo.host?.hostAddress ?: "N/A"
+                                discovered[key] = BonjourServiceItem(
+                                    name = serviceInfo.serviceName,
+                                    type = serviceInfo.serviceType,
+                                    host = ip,
+                                    port = serviceInfo.port
                                 )
+                                trySend(discovered.values.toList())
                             }
                         })
                     }
                 }
-                override fun onServiceLost(service: NsdServiceInfo) = Unit
-                override fun onDiscoveryStopped(serviceType: String) = Unit
-                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
-                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+                override fun onServiceLost(service: NsdServiceInfo) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             }
             listeners.add(listener)
-            runCatching {
-                nsdManager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
-            }
+            runCatching { nsd.discoverServices(svcType, NsdManager.PROTOCOL_DNS_SD, listener) }
         }
 
         awaitClose {
-            listeners.forEach { l -> runCatching { nsdManager.stopServiceDiscovery(l) } }
+            listeners.forEach { l -> runCatching { nsd.stopServiceDiscovery(l) } }
         }
     }
 }

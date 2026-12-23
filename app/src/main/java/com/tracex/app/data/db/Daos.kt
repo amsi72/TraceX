@@ -13,16 +13,13 @@ interface FavoriteHostDao {
     fun observeAll(): Flow<List<FavoriteHostEntity>>
 
     @Query("SELECT * FROM favorite_hosts ORDER BY createdAt DESC")
-    suspend fun getAllOnce(): List<FavoriteHostEntity>
+    suspend fun getAll(): List<FavoriteHostEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(entity: FavoriteHostEntity): Long
+    suspend fun insert(item: FavoriteHostEntity)
 
     @Delete
-    suspend fun delete(entity: FavoriteHostEntity)
-
-    @Query("DELETE FROM favorite_hosts")
-    suspend fun deleteAll()
+    suspend fun delete(item: FavoriteHostEntity)
 }
 
 @Dao
@@ -31,13 +28,13 @@ interface LanDeviceDao {
     fun observeAll(): Flow<List<LanDeviceEntity>>
 
     @Query("SELECT * FROM lan_devices ORDER BY lastSeen DESC")
-    suspend fun getAllOnce(): List<LanDeviceEntity>
+    suspend fun getAll(): List<LanDeviceEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(devices: List<LanDeviceEntity>)
+    suspend fun upsert(device: LanDeviceEntity)
 
     @Query("DELETE FROM lan_devices")
-    suspend fun deleteAll()
+    suspend fun clearAll()
 }
 
 @Dao
@@ -46,29 +43,23 @@ interface SpeedRecordDao {
     fun observeAll(): Flow<List<SpeedRecordEntity>>
 
     @Query("SELECT * FROM speed_records ORDER BY timestamp DESC")
-    suspend fun getAllOnce(): List<SpeedRecordEntity>
+    suspend fun getAll(): List<SpeedRecordEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(record: SpeedRecordEntity): Long
+    suspend fun insert(record: SpeedRecordEntity)
 
     @Query("DELETE FROM speed_records")
-    suspend fun deleteAll()
+    suspend fun clearAll()
 }
 
 @Dao
 interface PinnedShortcutDao {
-    @Query("SELECT * FROM pinned_shortcuts ORDER BY customLabel ASC")
+    @Query("SELECT * FROM pinned_shortcuts")
     fun observeAll(): Flow<List<PinnedShortcutEntity>>
 
-    @Query("SELECT * FROM pinned_shortcuts ORDER BY customLabel ASC")
-    suspend fun getAllOnce(): List<PinnedShortcutEntity>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(shortcut: PinnedShortcutEntity)
+    suspend fun upsert(item: PinnedShortcutEntity)
 
     @Delete
-    suspend fun delete(shortcut: PinnedShortcutEntity)
-
-    @Query("DELETE FROM pinned_shortcuts")
-    suspend fun deleteAll()
+    suspend fun delete(item: PinnedShortcutEntity)
 }

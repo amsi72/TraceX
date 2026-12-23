@@ -1,27 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="shortcut_ping"
+        android:shortcutId="wifi_analyzer"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/tool_ping">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.tracex.app"
-            android:targetClass="com.tracex.app.MainActivity">
-            <extra android:name="start_route" android:value="tools/ping" />
-        </intent>
-    </shortcut>
-    <shortcut
-        android:shortcutId="shortcut_wifi"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_about_logo"
         android:shortcutShortLabel="@string/tool_wifi_analyzer">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.tracex.app"
             android:targetClass="com.tracex.app.MainActivity">
-            <extra android:name="start_route" android:value="network/wifi" />
+            <extra android:name="route" android:value="wifi_analyze" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="speed_test"
+        android:enabled="true"
+        android:icon="@drawable/ic_about_logo"
+        android:shortcutShortLabel="@string/tool_speed_test">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tracex.app"
+            android:targetClass="com.tracex.app.MainActivity">
+            <extra android:name="route" android:value="speed_test" />
         </intent>
     </shortcut>
 </shortcuts>

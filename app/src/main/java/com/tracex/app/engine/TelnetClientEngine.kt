@@ -3,53 +3,35 @@ package com.tracex.app.engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.telnet.TelnetClient
-import java.io.OutputStream
 
 class TelnetClientEngine {
     private var client: TelnetClient? = null
-    private var outputStream: OutputStream? = null
 
-    suspend fun connect(
-        host: String,
-        port: Int,
-        onData: (String) -> Unit,
-        onDisconnected: (String) -> Unit
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun connect(host: String, port: Int = 23): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             disconnect()
             val tc = TelnetClient()
-            tc.connectTimeout = 8000
+            tc.connectTimeout = 5000
             tc.connect(host.trim(), port)
+            tc.soTimeout = 1500
             client = tc
-            outputStream = tc.outputStream
-            val input = tc.inputStream
-
-            Thread {
-                val buf = ByteArray(2048)
-                try {
-                    while (tc.isConnected) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        onData(String(buf, 0, read, Charsets.UTF_8))
-                    }
-                    onDisconnected("Sessão Telnet encerrada.")
-                } catch (e: Exception) {
-                    onDisconnected("Telnet desconectado: ${e.message}")
-                }
-            }.start()
+            "Conectado via Telnet a $host:$port"
         }
     }
 
-    suspend fun send(text: String) = withContext(Dispatchers.IO) {
+    suspend fun sendCommand(cmd: String): String = withContext(Dispatchers.IO) {
+        val tc = client ?: return@withContext "Não conectado."
         runCatching {
-            outputStream?.write(text.toByteArray(Charsets.UTF_8))
-            outputStream?.flush()
-        }
+            tc.outputStream.write("$cmd\r\n".toByteArray(Charsets.UTF_8))
+            tc.outputStream.flush()
+            val buf = ByteArray(4096)
+            val n = runCatching { tc.inputStream.read(buf) }.getOrDefault(-1)
+            if (n > 0) String(buf, 0, n, Charsets.UTF_8) else "(enviado)"
+        }.getOrElse { "Erro Telnet: ${it.message}" }
     }
 
     fun disconnect() {
         runCatching { client?.disconnect() }
         client = null
-        outputStream = null
     }
 }

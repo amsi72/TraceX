@@ -5,6 +5,16 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 
 class DnsVpnService : VpnService() {
+
+    companion object {
+        const val EXTRA_DNS_1 = "extra_dns_1"
+        const val EXTRA_DNS_2 = "extra_dns_2"
+        const val ACTION_STOP = "com.tracex.app.STOP_DNS_VPN"
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+    }
+
     private var vpnInterface: ParcelFileDescriptor? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -12,41 +22,30 @@ class DnsVpnService : VpnService() {
             stopVpn()
             return START_NOT_STICKY
         }
-        val primaryDns = intent?.getStringExtra(EXTRA_PRIMARY_DNS) ?: "1.1.1.1"
-        val secondaryDns = intent?.getStringExtra(EXTRA_SECONDARY_DNS) ?: "1.0.0.1"
-        startLocalDnsVpn(primaryDns = primaryDns, secondaryDns = secondaryDns)
-        return START_STICKY
-    }
-
-    private fun startLocalDnsVpn(primaryDns: String, secondaryDns: String) {
-        stopVpn()
+        val dns1 = intent?.getStringExtra(EXTRA_DNS_1) ?: "1.1.1.1"
+        val dns2 = intent?.getStringExtra(EXTRA_DNS_2) ?: "8.8.8.8"
         runCatching {
+            vpnInterface?.close()
             val builder = Builder()
-                .setSession("TraceX DNS Changer")
-                .addAddress("10.72.0.2", 32)
-                .addDnsServer(primaryDns)
-            if (secondaryDns.isNotBlank()) {
-                builder.addDnsServer(secondaryDns)
-            }
+                .setSession("TraceX Local DNS")
+                .addAddress("10.111.222.1", 24)
+                .addDnsServer(dns1)
+            if (dns2.isNotBlank()) builder.addDnsServer(dns2)
             vpnInterface = builder.establish()
+            isRunning = vpnInterface != null
         }
+        return START_STICKY
     }
 
     private fun stopVpn() {
         runCatching { vpnInterface?.close() }
         vpnInterface = null
+        isRunning = false
         stopSelf()
     }
 
     override fun onDestroy() {
-        runCatching { vpnInterface?.close() }
-        vpnInterface = null
+        stopVpn()
         super.onDestroy()
-    }
-
-    companion object {
-        const val ACTION_STOP = "com.tracex.app.DNS_VPN_STOP"
-        const val EXTRA_PRIMARY_DNS = "extra_primary_dns"
-        const val EXTRA_SECONDARY_DNS = "extra_secondary_dns"
     }
 }

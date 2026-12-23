@@ -18,18 +18,14 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
-                if (confirmIntent != null) {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(confirmIntent) }
-                }
+                confirmIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (confirmIntent != null) context.startActivity(confirmIntent)
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                Toast.makeText(context, "TraceX atualizado com sucesso.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "TraceX atualizado com sucesso!", Toast.LENGTH_SHORT).show()
             }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
             else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                    ?: "Falha na instalação da atualização."
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Falha na instalação"
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
         }

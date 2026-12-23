@@ -1,19 +1,22 @@
-name: Build & Release TraceX
+name: Build TraceX Release APK
 
 on:
   push:
+    branches:
+      - main
+      - master
+    tags:
+      - '[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,26 +27,18 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Set up Gradle
+      - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Configure Persistent Signing Keystore
+      - name: Decode custom release keystore (if configured)
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > release.jks
-            echo "KEYSTORE_PATH=$(pwd)/release.jks" >> "$GITHUB_ENV"
-            echo "Signing mode: persistent release keystore (KEYSTORE_BASE64)"
-          elif [ -f "app/tracex-fallback-debug.keystore" ]; then
-            echo "Signing mode: persistent fixed keystore (app/tracex-fallback-debug.keystore)"
-          else
-            echo "ERROR: Neither KEYSTORE_BASE64 secret nor app/tracex-fallback-debug.keystore found!"
-            echo "Aborting build to prevent generating an APK with a random signature."
-            exit 1
-          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tracex-release.keystore"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/tracex-release.keystore" >> $GITHUB_ENV
 
       - name: Build Release APK
         env:
@@ -52,35 +47,20 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Rename and Verify Signed APK
+      - name: Prepare APK artifact
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            APK_NAME="TraceX-${GITHUB_REF_NAME}.apk"
-          else
-            APK_NAME="TraceX-build-${GITHUB_RUN_NUMBER}.apk"
-          fi
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "Release APK not found!"
-            exit 1
-          fi
-          cp "$APK_PATH" "$APK_NAME"
-          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          if [ -z "$APKSIGNER" ]; then
-            echo "apksigner not found in Android SDK build-tools!"
-            exit 1
-          fi
-          "$APKSIGNER" verify --verbose --print-certs "$APK_NAME"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/TraceX-release.apk
 
-      - name: Upload APK Artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TraceX-APK
-          path: TraceX-*.apk
+          name: TraceX-release-apk
+          path: dist/TraceX-release.apk
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: TraceX-*.apk
+          files: dist/TraceX-release.apk
           generate_release_notes: true

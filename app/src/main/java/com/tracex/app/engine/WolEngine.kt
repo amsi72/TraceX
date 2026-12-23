@@ -7,27 +7,23 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 
 object WolEngine {
-    suspend fun sendMagicPacket(
-        macAddress: String,
-        broadcastIp: String = "255.255.255.255",
-        port: Int = 9
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val hex = macAddress.uppercase().replace(Regex("""[^0-9A-F]"""), "")
-            require(hex.length == 12) { "Endereço MAC inválido (use 12 dígitos hexadecimais)." }
-            val macBytes = ByteArray(6) { idx ->
-                hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
-            }
-            val packetBytes = ByteArray(102)
-            for (i in 0 until 6) packetBytes[i] = 0xFF.toByte()
-            for (i in 0 until 16) {
-                System.arraycopy(macBytes, 0, packetBytes, 6 + i * 6, 6)
-            }
-            DatagramSocket().use { socket ->
-                socket.broadcast = true
-                val addr = InetAddress.getByName(broadcastIp.trim().ifBlank { "255.255.255.255" })
-                socket.send(DatagramPacket(packetBytes, packetBytes.size, addr, port))
+    suspend fun sendMagicPacket(macAddress: String, broadcastIp: String = "255.255.255.255", port: Int = 9): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val hex = macAddress.trim().split(":", "-").filter { it.isNotBlank() }
+                require(hex.size == 6) { "MAC inválido (use AA:BB:CC:DD:EE:FF)" }
+                val macBytes = ByteArray(6) { i -> hex[i].toInt(16).toByte() }
+                val packet = ByteArray(102)
+                for (i in 0 until 6) packet[i] = 0xFF.toByte()
+                for (i in 6 until 102 step 6) {
+                    System.arraycopy(macBytes, 0, packet, i, 6)
+                }
+                DatagramSocket().use { socket ->
+                    socket.broadcast = true
+                    val addr = InetAddress.getByName(broadcastIp.ifBlank { "255.255.255.255" })
+                    socket.send(DatagramPacket(packet, packet.size, addr, port))
+                }
+                "Magic Packet (102 bytes) enviado para $macAddress via $broadcastIp:$port"
             }
         }
-    }
 }

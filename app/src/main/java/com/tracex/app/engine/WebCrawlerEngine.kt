@@ -4,57 +4,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.URI
 import java.util.concurrent.TimeUnit
-
-data class CrawlResult(
-    val statusCode: Int,
-    val title: String,
-    val links: List<String>
-)
 
 object WebCrawlerEngine {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
-    suspend fun crawl(rawUrl: String): Result<CrawlResult> = withContext(Dispatchers.IO) {
+    suspend fun extractLinks(rawUrl: String): List<String> = withContext(Dispatchers.IO) {
+        val url = if (rawUrl.startsWith("http")) rawUrl.trim() else "https://${rawUrl.trim()}"
         runCatching {
-            val normalized = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                rawUrl.trim()
-            } else {
-                "https://${rawUrl.trim()}"
+            val html = client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching listOf("HTTP ${resp.code}")
+                resp.body?.string().orEmpty()
             }
-            val baseUri = URI(normalized)
-            val req = Request.Builder()
-                .url(normalized)
-                .header("User-Agent", "TraceX-Crawler/1.1")
-                .build()
-
-            client.newCall(req).execute().use { resp ->
-                val html = resp.body?.string().orEmpty()
-                val title = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                    .find(html)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-
-                val hrefRegex = Regex("""href\s*=\s*["']([^"'#]+)["']""", RegexOption.IGNORE_CASE)
-                val links = linkedSetOf<String>()
-                hrefRegex.findAll(html).forEach { m ->
-                    val rawHref = m.groupValues[1].trim()
-                    if (rawHref.isNotBlank() && !rawHref.startsWith("javascript:") && !rawHref.startsWith("mailto:")) {
-                        runCatching {
-                            val resolved = baseUri.resolve(rawHref).toString()
-                            links.add(resolved)
-                        }
-                    }
-                }
-                CrawlResult(
-                    statusCode = resp.code,
-                    title = title.ifBlank { normalized },
-                    links = links.toList()
-                )
-            }
-        }
+            val regex = Regex("""href=["'](https?://[^"'#\s]+)["']""", RegexOption.IGNORE_CASE)
+            regex.findAll(html).map { it.groupValues[1] }.distinct().take(100).toList()
+                .ifEmpty { listOf("Nenhum link externo encontrado.") }
+        }.getOrElse { listOf("Erro: ${it.message}") }
     }
 }

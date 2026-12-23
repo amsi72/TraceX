@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -21,33 +20,30 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 
-enum class PingProtocol { ICMP, TCP, HTTP, HTTPS }
-
-data class PingSample(
-    val seq: Int,
-    val line: String,
-    val latencyMs: Double?,
-    val success: Boolean
-)
-
 data class TracerouteHop(
     val ttl: Int,
     val ip: String,
-    val latencyMs: Double?,
-    val city: String = "",
-    val country: String = "",
+    val rttMs: Double?,
+    val location: String = "",
     val lat: Double? = null,
     val lon: Double? = null
 )
 
-data class SubnetCalcResult(
-    val network: String,
-    val broadcast: String,
-    val mask: String,
-    val wildcard: String,
-    val firstHost: String,
-    val lastHost: String,
-    val totalHosts: Long
+data class PortScanResult(
+    val port: Int,
+    val service: String,
+    val isOpen: Boolean
+)
+
+data class IpGeoInfo(
+    val query: String,
+    val country: String,
+    val region: String,
+    val city: String,
+    val isp: String,
+    val asn: String,
+    val lat: Double?,
+    val lon: Double?
 )
 
 object ToolsEngine {
@@ -56,282 +52,242 @@ object ToolsEngine {
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    fun runPing(
-        host: String,
-        protocol: PingProtocol,
-        count: Int,
-        port: Int = 80,
-        timeoutMs: Int = 1500
-    ): Flow<PingSample> = flow {
-        val cleanHost = host.trim()
-        if (cleanHost.isBlank()) return@flow
+    val commonPorts = listOf(
+        21 to "FTP",
+        22 to "SSH",
+        23 to "Telnet",
+        25 to "SMTP",
+        53 to "DNS",
+        80 to "HTTP",
+        110 to "POP3",
+        139 to "NetBIOS",
+        143 to "IMAP",
+        443 to "HTTPS",
+        445 to "SMB",
+        554 to "RTSP",
+        3306 to "MySQL",
+        3389 to "RDP",
+        5432 to "PostgreSQL",
+        8080 to "HTTP-Alt",
+        8443 to "HTTPS-Alt"
+    )
 
-        when (protocol) {
-            PingProtocol.ICMP -> {
-                val timeoutSec = (timeoutMs / 1000).coerceAtLeast(1)
+    fun pingFlow(host: String, protocol: String = "ICMP", count: Int = 6, port: Int = 80): Flow<String> = flow {
+        val cleanHost = host.trim()
+        if (cleanHost.isBlank()) {
+            emit("Host inválido.")
+            return@flow
+        }
+        when (protocol.uppercase()) {
+            "ICMP" -> {
                 val proc = runCatching {
-                    ProcessBuilder("/system/bin/ping", "-c", count.toString(), "-W", timeoutSec.toString(), cleanHost)
+                    ProcessBuilder("/system/bin/ping", "-c", count.toString(), "-W", "2", cleanHost)
                         .redirectErrorStream(true)
                         .start()
                 }.getOrNull()
-
                 if (proc == null) {
-                    emit(PingSample(1, "Erro ao executar /system/bin/ping", null, false))
+                    emit("Falha ao iniciar /system/bin/ping.")
                     return@flow
                 }
-                var seq = 0
-                BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        val l = line.orEmpty()
-                        val timeMatch = Regex("""time=([0-9.]+)\s*ms""").find(l)
-                        val ms = timeMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()
-                        if (ms != null) seq++
-                        emit(PingSample(seq = seq, line = l, latencyMs = ms, success = ms != null))
+                BufferedReader(InputStreamReader(proc.inputStream)).use { br ->
+                    var line = br.readLine()
+                    while (line != null) {
+                        emit(line)
+                        line = br.readLine()
                     }
                 }
                 proc.waitFor()
             }
-
-            PingProtocol.TCP -> {
-                for (i in 1..count) {
-                    val start = System.nanoTime()
+            "TCP" -> {
+                emit("TCP Ping para $cleanHost:$port ($count pacotes)")
+                var okCount = 0
+                val times = mutableListOf<Double>()
+                for (seq in 1..count) {
+                    val t0 = System.nanoTime()
                     val ok = runCatching {
-                        Socket().use { s ->
-                            s.connect(InetSocketAddress(cleanHost, port), timeoutMs)
-                            true
-                        }
+                        Socket().use { it.connect(InetSocketAddress(cleanHost, port), 1500) }
+                        true
                     }.getOrDefault(false)
-                    val ms = (System.nanoTime() - start) / 1_000_000.0
-                    val msg = if (ok) {
-                        "TCP #$i $cleanHost:$port -> ${String.format("%.2f", ms)} ms"
+                    val ms = (System.nanoTime() - t0) / 1_000_000.0
+                    if (ok) {
+                        okCount++
+                        times.add(ms)
+                        emit("seq=$seq conectado a $cleanHost:$port tempo=%.2f ms".format(ms))
                     } else {
-                        "TCP #$i $cleanHost:$port -> Timeout / Falha"
+                        emit("seq=$seq timeout em $cleanHost:$port")
                     }
-                    emit(PingSample(i, msg, if (ok) ms else null, ok))
-                    if (i < count) delay(500L)
+                    kotlinx.coroutines.delay(500)
                 }
+                val avg = if (times.isNotEmpty()) times.average() else 0.0
+                emit("--- Resumo: $okCount/$count recebidos, média=%.2f ms ---".format(avg))
             }
-
-            PingProtocol.HTTP, PingProtocol.HTTPS -> {
-                val scheme = if (protocol == PingProtocol.HTTPS) "https" else "http"
-                val url = if (cleanHost.startsWith("http://") || cleanHost.startsWith("https://")) {
-                    cleanHost
-                } else {
-                    "$scheme://$cleanHost"
-                }
-                for (i in 1..count) {
-                    val start = System.nanoTime()
+            else -> {
+                val scheme = if (protocol.equals("HTTPS", ignoreCase = true)) "https" else "http"
+                val url = if (cleanHost.startsWith("http")) cleanHost else "$scheme://$cleanHost"
+                emit("$protocol Ping para $url")
+                for (seq in 1..count) {
+                    val t0 = System.nanoTime()
                     val code = runCatching {
-                        val req = Request.Builder().url(url).head().build()
-                        httpClient.newCall(req).execute().use { it.code }
-                    }.getOrNull()
-                    val ms = (System.nanoTime() - start) / 1_000_000.0
-                    val ok = code != null
-                    val msg = if (ok) {
-                        "${protocol.name} #$i HTTP $code -> ${String.format("%.2f", ms)} ms"
-                    } else {
-                        "${protocol.name} #$i -> Erro de conexão"
-                    }
-                    emit(PingSample(i, msg, if (ok) ms else null, ok))
-                    if (i < count) delay(500L)
+                        httpClient.newCall(Request.Builder().url(url).head().build()).execute().use { it.code }
+                    }.getOrDefault(-1)
+                    val ms = (System.nanoTime() - t0) / 1_000_000.0
+                    if (code > 0) emit("seq=$seq HTTP $code tempo=%.1f ms".format(ms))
+                    else emit("seq=$seq falha de conexão")
+                    kotlinx.coroutines.delay(500)
                 }
             }
         }
     }.flowOn(Dispatchers.IO)
 
-    fun runTraceroute(host: String, maxHops: Int = 25): Flow<TracerouteHop> = flow {
-        val target = host.trim()
-        if (target.isBlank()) return@flow
+    suspend fun singlePingMs(host: String): Double? = withContext(Dispatchers.IO) {
+        val t0 = System.nanoTime()
+        val ok = runCatching { InetAddress.getByName(host).isReachable(1000) }.getOrDefault(false)
+        if (ok) (System.nanoTime() - t0) / 1_000_000.0 else null
+    }
 
-        val targetIp = runCatching { java.net.InetAddress.getByName(target).hostAddress }.getOrNull()
+    fun tracerouteFlow(host: String, maxHops: Int = 20): Flow<TracerouteHop> = flow {
+        val targetIp = runCatching { InetAddress.getByName(host.trim()).hostAddress }.getOrNull()
+        if (targetIp == null) {
+            emit(TracerouteHop(1, "Host não resolvido", null, ""))
+            return@flow
+        }
+        val ipRegex = Regex("""(\d{1,3}(?:\.\d{1,3}){3})""")
+        val rttRegex = Regex("""time=([0-9.]+)""")
 
-        for (ttl in 1..maxHops.coerceIn(1, 30)) {
-            val start = System.nanoTime()
-            val out = runCatching {
-                val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", "2", target)
+        for (ttl in 1..maxHops) {
+            val proc = runCatching {
+                ProcessBuilder("/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", "2", targetIp)
                     .redirectErrorStream(true)
                     .start()
-                proc.inputStream.bufferedReader().readText()
-            }.getOrDefault("")
-            val elapsedMs = (System.nanoTime() - start) / 1_000_000.0
+            }.getOrNull() ?: break
+            val output = proc.inputStream.bufferedReader().readText()
+            proc.waitFor()
 
-            val fromIp = Regex("""From\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)""", RegexOption.IGNORE_CASE)
-                .find(out)?.groupValues?.getOrNull(1)
-            val replyIp = Regex("""from\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):""", RegexOption.IGNORE_CASE)
-                .find(out)?.groupValues?.getOrNull(1)
-            val hopIp = fromIp ?: replyIp ?: "*"
+            val lines = output.lines()
+            val hopLine = lines.firstOrNull {
+                it.contains("From ", ignoreCase = true) || it.contains("bytes from", ignoreCase = true)
+            }.orEmpty()
+            val hopIp = ipRegex.find(hopLine)?.groupValues?.get(1) ?: "*"
+            val rtt = rttRegex.find(output)?.groupValues?.get(1)?.toDoubleOrNull()
 
-            var city = ""
-            var country = ""
-            var lat: Double? = null
-            var lon: Double? = null
+            val geo = if (hopIp != "*" && !isPrivateIp(hopIp)) lookupIpGeo(hopIp) else null
+            val loc = geo?.let { listOf(it.city, it.country).filter { p -> p.isNotBlank() && p != "N/A" }.joinToString(", ") }.orEmpty()
 
-            if (hopIp != "*" && !isPrivateIp(hopIp)) {
-                runCatching {
-                    val req = Request.Builder().url("http://ip-api.com/json/$hopIp").build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        val json = JSONObject(resp.body?.string().orEmpty())
-                        if (json.optString("status") == "success") {
-                            city = json.optString("city", "")
-                            country = json.optString("countryCode", "")
-                            lat = json.optDouble("lat")
-                            lon = json.optDouble("lon")
-                        }
-                    }
-                }
-            }
-
-            emit(
-                TracerouteHop(
-                    ttl = ttl,
-                    ip = hopIp,
-                    latencyMs = if (hopIp == "*") null else elapsedMs,
-                    city = city,
-                    country = country,
-                    lat = lat,
-                    lon = lon
-                )
-            )
-            if (replyIp != null || (targetIp != null && hopIp == targetIp)) {
-                break
-            }
+            emit(TracerouteHop(ttl = ttl, ip = hopIp, rttMs = rtt, location = loc, lat = geo?.lat, lon = geo?.lon))
+            if (hopIp == targetIp) break
         }
     }.flowOn(Dispatchers.IO)
 
-    suspend fun runWhois(query: String): String = withContext(Dispatchers.IO) {
-        val clean = query.trim()
-        if (clean.isBlank()) return@withContext ""
-        val first = queryWhoisServer("whois.iana.org", clean)
-        val refer = first.lines()
-            .firstOrNull { it.startsWith("refer:", ignoreCase = true) }
-            ?.substringAfter(":")
-            ?.trim()
-        if (!refer.isNullOrBlank()) {
-            val detailed = queryWhoisServer(refer, clean)
-            if (detailed.isNotBlank()) return@withContext detailed
+    suspend fun scanPorts(host: String, ports: List<Int>, timeoutMs: Int = 300): List<PortScanResult> =
+        withContext(Dispatchers.IO) {
+            val sem = Semaphore(48)
+            val serviceMap = commonPorts.toMap()
+            coroutineScope {
+                ports.map { port ->
+                    async {
+                        sem.withPermit {
+                            val open = runCatching {
+                                Socket().use { s ->
+                                    s.connect(InetSocketAddress(host.trim(), port), timeoutMs)
+                                    true
+                                }
+                            }.getOrDefault(false)
+                            PortScanResult(
+                                port = port,
+                                service = serviceMap[port] ?: "TCP/$port",
+                                isOpen = open
+                            )
+                        }
+                    }
+                }.awaitAll().filter { it.isOpen }.sortedBy { it.port }
+            }
         }
-        first
+
+    suspend fun whoisQuery(domainOrIp: String): String = withContext(Dispatchers.IO) {
+        val target = domainOrIp.trim()
+        if (target.isBlank()) return@withContext "Informe um domínio ou IP."
+        runCatching {
+            val firstResp = queryWhoisServer("whois.iana.org", target)
+            val referLine = firstResp.lines().firstOrNull { it.startsWith("refer:", ignoreCase = true) }
+            val referServer = referLine?.substringAfter(":")?.trim()
+            if (!referServer.isNullOrBlank()) {
+                "=== $referServer ===\n" + queryWhoisServer(referServer, target)
+            } else {
+                firstResp
+            }
+        }.getOrElse { "Erro na consulta Whois: ${it.message}" }
     }
 
     private fun queryWhoisServer(server: String, query: String): String {
-        return runCatching {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(server, 43), 5000)
-                socket.soTimeout = 5000
-                socket.getOutputStream().write("$query\r\n".toByteArray(Charsets.UTF_8))
-                socket.getOutputStream().flush()
-                socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
-            }
-        }.getOrElse { "Erro Whois ($server): ${it.message}" }
-    }
-
-    suspend fun scanPorts(
-        host: String,
-        startPort: Int,
-        endPort: Int,
-        timeoutMs: Int = 380,
-        onProgress: (Int, Int) -> Unit = { _, _ -> },
-        onPortFound: (Int) -> Unit = {}
-    ): List<Int> = withContext(Dispatchers.IO) {
-        val cleanHost = host.trim()
-        if (cleanHost.isBlank()) return@withContext emptyList()
-        val resolvedAddr = runCatching { InetAddress.getByName(cleanHost) }.getOrNull()
-            ?: return@withContext emptyList()
-
-        val s = startPort.coerceIn(1, 65535)
-        val e = endPort.coerceIn(s, 65535)
-        val ports = (s..e).toList()
-        val total = ports.size
-        val sem = Semaphore(64)
-        var done = 0
-        val open = mutableListOf<Int>()
-
-        coroutineScope {
-            ports.map { port ->
-                async {
-                    sem.withPermit {
-                        val isOpen = runCatching {
-                            Socket().use { sock ->
-                                sock.connect(InetSocketAddress(resolvedAddr, port), timeoutMs)
-                                true
-                            }
-                        }.getOrDefault(false)
-                        synchronized(open) {
-                            done++
-                            onProgress(done, total)
-                            if (isOpen) {
-                                open.add(port)
-                                onPortFound(port)
-                            }
-                        }
-                    }
-                }
-            }.awaitAll()
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(server, 43), 4000)
+            socket.soTimeout = 4000
+            socket.getOutputStream().write("$query\r\n".toByteArray(Charsets.UTF_8))
+            socket.getOutputStream().flush()
+            return socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
         }
-        open.sorted()
     }
 
-    fun portServiceName(port: Int): String = when (port) {
-        21 -> "FTP"
-        22 -> "SSH"
-        23 -> "Telnet"
-        25 -> "SMTP"
-        53 -> "DNS"
-        67, 68 -> "DHCP"
-        80 -> "HTTP"
-        110 -> "POP3"
-        123 -> "NTP"
-        135 -> "RPC"
-        139 -> "NetBIOS"
-        143 -> "IMAP"
-        161 -> "SNMP"
-        443 -> "HTTPS"
-        445 -> "SMB"
-        554 -> "RTSP"
-        631 -> "IPP / Impressora"
-        993 -> "IMAPS"
-        995 -> "POP3S"
-        1883 -> "MQTT"
-        3306 -> "MySQL"
-        3389 -> "RDP"
-        5000 -> "UPnP / HTTP"
-        5353 -> "mDNS"
-        5432 -> "PostgreSQL"
-        8080 -> "HTTP-Alt"
-        8443 -> "HTTPS-Alt"
-        9100 -> "RAW Print"
-        else -> "TCP"
+    suspend fun lookupIpGeo(ipOrHost: String): IpGeoInfo? = withContext(Dispatchers.IO) {
+        val clean = ipOrHost.trim()
+        if (clean.isBlank()) return@withContext null
+        runCatching {
+            val req = Request.Builder().url("http://ip-api.com/json/$clean").build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                if (obj.optString("status") != "success") return@runCatching null
+                IpGeoInfo(
+                    query = obj.optString("query", clean),
+                    country = obj.optString("country", "N/A"),
+                    region = obj.optString("regionName", "N/A"),
+                    city = obj.optString("city", "N/A"),
+                    isp = obj.optString("isp", "N/A"),
+                    asn = obj.optString("as", "N/A"),
+                    lat = obj.optDouble("lat").takeIf { !it.isNaN() },
+                    lon = obj.optDouble("lon").takeIf { !it.isNaN() }
+                )
+            }
+        }.getOrNull()
     }
 
-    fun calculateSubnet(ip: String, prefix: Int): SubnetCalcResult? {
-        val parts = ip.trim().split(".").mapNotNull { it.toIntOrNull() }
-        if (parts.size != 4 || parts.any { it !in 0..255 } || prefix !in 0..32) return null
-        val ipLong = (parts[0].toLong() shl 24) or (parts[1].toLong() shl 16) or (parts[2].toLong() shl 8) or parts[3].toLong()
-        val maskLong = if (prefix == 0) 0L else (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
-        val wildcardLong = maskLong.inv() and 0xFFFFFFFFL
-        val netLong = ipLong and maskLong
-        val bcastLong = netLong or wildcardLong
-        val hosts = if (prefix >= 31) 0L else (bcastLong - netLong - 1L).coerceAtLeast(0L)
-        val first = if (prefix >= 31) netLong else netLong + 1L
-        val last = if (prefix >= 31) bcastLong else bcastLong - 1L
+    fun calculateSubnet(cidrInput: String): Map<String, String> {
+        val parts = cidrInput.trim().split("/")
+        val ipStr = parts.getOrNull(0).orEmpty()
+        val prefix = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 32) ?: 24
+        val octets = ipStr.split(".").mapNotNull { it.toIntOrNull()?.coerceIn(0, 255) }
+        if (octets.size != 4) return mapOf("Erro" to "Formato inválido (ex.: 192.168.1.10/24)")
 
-        return SubnetCalcResult(
-            network = longToIp(netLong),
-            broadcast = longToIp(bcastLong),
-            mask = longToIp(maskLong),
-            wildcard = longToIp(wildcardLong),
-            firstHost = longToIp(first),
-            lastHost = longToIp(last),
-            totalHosts = hosts
+        val ipInt = (octets[0] shl 24) or (octets[1] shl 16) or (octets[2] shl 8) or octets[3]
+        val mask = if (prefix == 0) 0 else -0x1 shl (32 - prefix)
+        val wildcard = mask.inv()
+        val network = ipInt and mask
+        val broadcast = network or wildcard
+        val firstHost = if (prefix >= 31) network else network + 1
+        val lastHost = if (prefix >= 31) broadcast else broadcast - 1
+        val usableHosts = when {
+            prefix == 32 -> 1L
+            prefix == 31 -> 2L
+            else -> ((1L shl (32 - prefix)) - 2L).coerceAtLeast(0L)
+        }
+
+        fun toStr(v: Int) = "${(v ushr 24) and 0xFF}.${(v ushr 16) and 0xFF}.${(v ushr 8) and 0xFF}.${v and 0xFF}"
+
+        return linkedMapOf(
+            "CIDR" to "$ipStr/$prefix",
+            "Rede" to toStr(network),
+            "Máscara" to toStr(mask),
+            "Curinga (Wildcard)" to toStr(wildcard),
+            "Broadcast" to toStr(broadcast),
+            "Primeiro Host" to toStr(firstHost),
+            "Último Host" to toStr(lastHost),
+            "Total de Hosts Úteis" to usableHosts.toString()
         )
     }
 
-    private fun longToIp(v: Long): String =
-        "${(v ushr 24) and 0xFF}.${(v ushr 16) and 0xFF}.${(v ushr 8) and 0xFF}.${v and 0xFF}"
-
     private fun isPrivateIp(ip: String): Boolean {
         return ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("127.") ||
-            (ip.startsWith("172.") && (ip.split(".").getOrNull(1)?.toIntOrNull() in 16..31))
+            ip.startsWith("172.16.") || ip.startsWith("172.17.") || ip.startsWith("172.18.") ||
+            ip.startsWith("172.19.") || ip.startsWith("172.2") || ip.startsWith("172.30.") || ip.startsWith("172.31.")
     }
 }

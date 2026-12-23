@@ -4,18 +4,19 @@
 
 O **TraceX** (`com.tracex.app`), desenvolvido por **AMSI72**, é um aplicativo gratuito, sem anúncios, sem rastreadores e sem telemetria.
 
-## 1. Coleta de Dados
-O TraceX **não coleta, não armazena em servidores externos e não compartilha** dados pessoais, histórico de navegação ou informações do dispositivo com terceiros. Todos os registros de favoritos, dispositivos escaneados e testes de velocidade permanecem exclusivamente no banco de dados local (SQLite/Room) do seu aparelho.
+## Coleta de Dados
+- O TraceX **não coleta, não armazena em servidores externos e não compartilha** dados pessoais, histórico de navegação ou informações de uso.
+- Todo o histórico local (dispositivos LAN, favoritos, testes de velocidade e configurações) é salvo exclusivamente no dispositivo do usuário (Room/DataStore).
 
-## 2. Permissões Utilizadas
-- **Rede e Wi-Fi (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`):** usadas para diagnósticos locais, varredura Wi-Fi (4/5/6/6E/7), scanner LAN, UPnP, Bonjour, Ping, Traceroute, DNS, SpeedTest, SSH, Telnet e FTP.
-- **Localização (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`):** exigida pelo sistema Android para ler SSID/BSSID e resultados de varredura Wi-Fi. O app não rastreia nem envia sua localização.
-- **Estatísticas de Uso (`PACKAGE_USAGE_STATS`):** usada apenas localmente para exibir o consumo de dados por aplicativo quando autorizado manualmente pelo usuário.
-- **VPN Local (`BIND_VPN_SERVICE`):** usada exclusivamente pelo recurso DNS Changer para configurar servidores DNS locais sem encaminhar tráfego para servidores VPN remotos.
-- **Instalação de Pacotes (`REQUEST_INSTALL_PACKAGES`):** usada apenas quando o usuário opta por baixar e instalar uma nova versão diretamente do repositório oficial no GitHub.
+## Conexões Externas Sob Demanda
+O aplicativo realiza requisições de rede apenas quando acionadas diretamente pelo usuário ou pelas funcionalidades visíveis na tela:
+- Consulta de IP público (`api.ipify.org`) e geolocalização IP (`ip-api.com`).
+- Consulta de status de serviços no painel Downdetector e abertura de página de detalhes no navegador.
+- Testes de velocidade, Ping, Traceroute, DNS, Whois, Web Crawler, iPerf3, SSH, Telnet e FTP contra os destinos escolhidos pelo usuário.
+- Verificação opcional de atualizações no GitHub Releases (`github.com/amsi72/TraceX`).
 
-## 3. Contato
-Dúvidas ou sugestões: `amsi72@111072.xyz`  
-Repositório oficial: https://github.com/amsi72/TraceX
+## Permissões
+As permissões solicitadas (Wi-Fi, Localização para leitura de SSID/BSSID no Android, Estado do Telefone para telemetria Dual-SIM, Uso de Dados, VPN local para DNS Changer e Instalação de Pacotes para atualização interna) são utilizadas exclusivamente para o funcionamento técnico local das ferramentas.
 
-© 2026 Amsi72. Todos os direitos reservados.
+## Contato
+Dúvidas ou solicitações: **amsi72@111072.xyz**

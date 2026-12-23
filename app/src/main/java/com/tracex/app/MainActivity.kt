@@ -1,69 +1,71 @@
 package com.tracex.app
 
+import android.Manifest
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.navigation.compose.rememberNavController
+import androidx.compose.runtime.rememberCoroutineScope
 import com.tracex.app.data.prefs.SettingsStore
-import com.tracex.app.data.prefs.UserSettings
-import com.tracex.app.engine.UpdateChecker
 import com.tracex.app.navigation.AppNavGraph
+import com.tracex.app.ui.theme.AppThemeMode
 import com.tracex.app.ui.theme.TraceXTheme
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
+    private val permLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> }
+
     override fun attachBaseContext(newBase: Context) {
-        val lang = SettingsStore.getSavedLanguageSync(newBase)
-        val locale = when (lang) {
-            "en" -> Locale.ENGLISH
-            "es" -> Locale("es")
-            else -> Locale("pt", "BR")
-        }
+        val code = SettingsStore(newBase).getLanguageCodeSync()
+        val locale = Locale(code)
         Locale.setDefault(locale)
-        val config = Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        val cfg = Configuration(newBase.resources.configuration)
+        cfg.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(cfg))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
         super.onCreate(savedInstanceState)
+        requestCorePermissions()
 
-        val app = application as TraceXApp
-        val startRoute = intent?.getStringExtra("start_route")
+        val settings = SettingsStore(this)
+        val initialRoute = intent?.getStringExtra("route")?.takeIf { it.isNotBlank() } ?: "home"
 
         setContent {
-            val settings by app.settingsStore.settingsFlow.collectAsState(initial = UserSettings())
-            val navController = rememberNavController()
-
-            LaunchedEffect(settings.autoUpdateCheck, settings.lastUpdateCheckEpochMs) {
-                val now = System.currentTimeMillis()
-                val twentyFourHoursMs = 24L * 60L * 60L * 1000L
-                if (settings.autoUpdateCheck && (now - settings.lastUpdateCheckEpochMs) >= twentyFourHoursMs) {
-                    app.settingsStore.setLastUpdateCheckEpochMs(now)
-                    UpdateChecker.checkLatestRelease()
-                }
-            }
-
-            TraceXTheme(themeMode = settings.themeMode) {
+            val themeMode by settings.themeMode.collectAsState(initial = AppThemeMode.DARK)
+            val scope = rememberCoroutineScope()
+            TraceXTheme(themeMode = themeMode) {
                 AppNavGraph(
-                    navController = navController,
-                    app = app,
-                    settings = settings,
-                    initialRouteOverride = startRoute,
-                    onLanguageChanged = { newLang ->
-                        SettingsStore.saveLanguageCacheSync(this@MainActivity, newLang)
-                        recreate()
+                    startRoute = initialRoute,
+                    onChangeLanguage = { code ->
+                        scope.launch {
+                            settings.setLanguageCode(code)
+                            recreate()
+                        }
                     }
                 )
             }
         }
+    }
+
+    private fun requestCorePermissions() {
+        val perms = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.READ_PHONE_STATE
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permLauncher.launch(perms.toTypedArray())
     }
 }

@@ -1,115 +1,81 @@
 package com.tracex.app.data.prefs
 
 import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.tracex.app.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "tracex_settings")
-
-enum class AutoBackupFrequency(val key: String) {
-    OFF("off"),
-    HOURLY("hourly"),
-    DAILY("daily"),
-    WEEKLY("weekly"),
-    MONTHLY("monthly"),
-    ON_CHANGE("on_change");
-
-    companion object {
-        fun fromKey(key: String?): AutoBackupFrequency =
-            entries.firstOrNull { it.key == key } ?: OFF
-    }
-}
-
-data class UserSettings(
-    val languageCode: String = "pt",
-    val themeMode: String = "dark",
-    val autoUpdateCheck: Boolean = true,
-    val lastUpdateCheckEpochMs: Long = 0L,
-    val defaultPingCount: Int = 4,
-    val defaultTimeoutMs: Int = 1500,
-    val autoBackupFrequency: AutoBackupFrequency = AutoBackupFrequency.OFF,
-    val lastAutoBackupEpochMs: Long = 0L
-)
+private val Context.dataStore by preferencesDataStore(name = "tracex_settings")
 
 class SettingsStore(private val context: Context) {
-    private object Keys {
-        val LANGUAGE = stringPreferencesKey("language_code")
-        val THEME = stringPreferencesKey("theme_mode")
-        val AUTO_UPDATE = booleanPreferencesKey("auto_update_check")
-        val LAST_UPDATE_CHECK = intPreferencesKey("last_update_check_sec")
-        val PING_COUNT = intPreferencesKey("default_ping_count")
-        val TIMEOUT_MS = intPreferencesKey("default_timeout_ms")
-        val AUTO_BACKUP_FREQ = stringPreferencesKey("auto_backup_frequency")
-        val LAST_AUTO_BACKUP_SEC = intPreferencesKey("last_auto_backup_sec")
+
+    companion object {
+        private val KEY_THEME = stringPreferencesKey("theme_mode")
+        private val KEY_LANG = stringPreferencesKey("language_code")
+        private val KEY_AUTO_UPDATE = booleanPreferencesKey("auto_update")
+        private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        private val KEY_SPEED_VIEW_MODE = stringPreferencesKey("speed_view_mode")
+        private val KEY_WIFI_BEEP = booleanPreferencesKey("wifi_beep")
+        private const val SYNC_PREFS = "tracex_sync_prefs"
     }
 
-    val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
-        UserSettings(
-            languageCode = prefs[Keys.LANGUAGE] ?: "pt",
-            themeMode = prefs[Keys.THEME] ?: "dark",
-            autoUpdateCheck = prefs[Keys.AUTO_UPDATE] ?: true,
-            lastUpdateCheckEpochMs = (prefs[Keys.LAST_UPDATE_CHECK] ?: 0).toLong() * 1000L,
-            defaultPingCount = prefs[Keys.PING_COUNT] ?: 4,
-            defaultTimeoutMs = prefs[Keys.TIMEOUT_MS] ?: 1500,
-            autoBackupFrequency = AutoBackupFrequency.fromKey(prefs[Keys.AUTO_BACKUP_FREQ]),
-            lastAutoBackupEpochMs = (prefs[Keys.LAST_AUTO_BACKUP_SEC] ?: 0).toLong() * 1000L
-        )
+    val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
+        when (prefs[KEY_THEME]) {
+            "AMOLED" -> AppThemeMode.AMOLED
+            "LIGHT" -> AppThemeMode.LIGHT
+            else -> AppThemeMode.DARK
+        }
+    }
+
+    val languageCode: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_LANG] ?: "pt"
+    }
+
+    val autoUpdateEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTO_UPDATE] ?: true
+    }
+
+    val speedViewMode: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_SPEED_VIEW_MODE] ?: "GAUGE"
+    }
+
+    val wifiBeepEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_WIFI_BEEP] ?: false
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.dataStore.edit { it[KEY_THEME] = mode.name }
     }
 
     suspend fun setLanguageCode(code: String) {
-        context.dataStore.edit { it[Keys.LANGUAGE] = code }
+        context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+            .edit().putString("language_code", code).apply()
+        context.dataStore.edit { it[KEY_LANG] = code }
     }
 
-    suspend fun setThemeMode(mode: String) {
-        context.dataStore.edit { it[Keys.THEME] = mode }
+    fun getLanguageCodeSync(): String {
+        return context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+            .getString("language_code", "pt") ?: "pt"
     }
 
-    suspend fun setAutoUpdateCheck(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_UPDATE] = enabled }
+    suspend fun setAutoUpdateEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_AUTO_UPDATE] = enabled }
     }
 
-    suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
-        context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK] = (epochMs / 1000L).toInt() }
+    suspend fun setLastUpdateCheck(ts: Long) {
+        context.dataStore.edit { it[KEY_LAST_UPDATE_CHECK] = ts }
     }
 
-    suspend fun setDefaultPingCount(count: Int) {
-        context.dataStore.edit { it[Keys.PING_COUNT] = count.coerceIn(1, 50) }
+    suspend fun setSpeedViewMode(mode: String) {
+        context.dataStore.edit { it[KEY_SPEED_VIEW_MODE] = mode }
     }
 
-    suspend fun setDefaultTimeoutMs(timeoutMs: Int) {
-        context.dataStore.edit { it[Keys.TIMEOUT_MS] = timeoutMs.coerceIn(300, 10000) }
-    }
-
-    suspend fun setAutoBackupFrequency(freq: AutoBackupFrequency) {
-        context.dataStore.edit { it[Keys.AUTO_BACKUP_FREQ] = freq.key }
-    }
-
-    suspend fun setLastAutoBackupEpochMs(epochMs: Long) {
-        context.dataStore.edit { it[Keys.LAST_AUTO_BACKUP_SEC] = (epochMs / 1000L).toInt() }
-    }
-
-    companion object {
-        fun getSavedLanguageSync(context: Context): String {
-            return runCatching {
-                val prefs = context.getSharedPreferences("tracex_lang_cache", Context.MODE_PRIVATE)
-                prefs.getString("lang", "pt") ?: "pt"
-            }.getOrDefault("pt")
-        }
-
-        fun saveLanguageCacheSync(context: Context, lang: String) {
-            runCatching {
-                context.getSharedPreferences("tracex_lang_cache", Context.MODE_PRIVATE)
-                    .edit()
-                    .putString("lang", lang)
-                    .apply()
-            }
-        }
+    suspend fun setWifiBeepEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_WIFI_BEEP] = enabled }
     }
 }

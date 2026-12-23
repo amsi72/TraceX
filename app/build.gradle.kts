@@ -15,8 +15,8 @@ android {
         applicationId = "com.tracex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.2"
+        versionCode = 1
+        versionName = "1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -25,25 +25,20 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank() && File(keystorePath).exists()) {
-                storeFile = File(keystorePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
-                enableV1Signing = true
-                enableV2Signing = true
-            }
-        }
-        create("fallbackFixed") {
-            val fixedFile = file("tracex-fallback-debug.keystore")
-            if (fixedFile.exists()) {
-                storeFile = fixedFile
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-                enableV1Signing = true
-                enableV2Signing = true
+            val envKeystore = System.getenv("KEYSTORE_PATH")
+            val customKeystore = if (!envKeystore.isNullOrBlank()) File(envKeystore) else null
+            val fallbackKeystore = file("tracex-fallback-release.keystore")
+
+            if (customKeystore != null && customKeystore.exists()) {
+                storeFile = customKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "tracex_amsi72_release"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "tracex"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "tracex_amsi72_release"
+            } else {
+                storeFile = fallbackKeystore
+                storePassword = "tracex_amsi72_release"
+                keyAlias = "tracex"
+                keyPassword = "tracex_amsi72_release"
             }
         }
     }
@@ -52,20 +47,14 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val releaseSigning = signingConfigs.getByName("release")
-            val fixedSigning = signingConfigs.getByName("fallbackFixed")
-            signingConfig = when {
-                releaseSigning.storeFile != null -> releaseSigning
-                fixedSigning.storeFile != null -> fixedSigning
-                else -> signingConfigs.getByName("debug")
-            }
         }
         debug {
-            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -90,9 +79,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            excludes += "/META-INF/DEPENDENCIES"
-            excludes += "/META-INF/NOTICE*"
-            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/INDEX.LIST"
         }
     }
 }
@@ -100,29 +87,25 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
-    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.compose)
-
+    implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
-
+    implementation(libs.androidx.ui)
+    implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling-preview)
+    implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
-
     implementation(libs.okhttp)
     implementation(libs.jsch)
     implementation(libs.commons.net)
     implementation(libs.coil.compose)
-    implementation(libs.osmdroid.android)
+    implementation(libs.osmdroid)
+    implementation(libs.google.material)
 }

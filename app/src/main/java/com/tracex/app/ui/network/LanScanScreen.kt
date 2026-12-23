@@ -1,163 +1,195 @@
 package com.tracex.app.ui.network
 
-import androidx.compose.foundation.BorderStroke
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tracex.app.R
-import com.tracex.app.data.db.LanDeviceDao
 import com.tracex.app.engine.LanHostResult
+import com.tracex.app.engine.LanScanProgress
 import com.tracex.app.engine.LanScannerEngine
 import com.tracex.app.engine.NetworkInfoEngine
-import com.tracex.app.ui.components.TraceXStandardTopBar
+import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.theme.StatusGreen
+import com.tracex.app.ui.theme.StatusOrange
+import com.tracex.app.ui.theme.StatusPurple
+import com.tracex.app.ui.theme.TraceXPrimaryDark
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-fun LanScanScreen(
-    lanDeviceDao: LanDeviceDao,
-    onBack: () -> Unit
-) {
+fun LanScanScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val netEngine = remember { NetworkInfoEngine(context) }
+    val lanEngine = remember { LanScannerEngine(context) }
     val scope = rememberCoroutineScope()
-    val history by lanDeviceDao.observeAll().collectAsState(initial = emptyList())
 
-    var tab by remember { mutableIntStateOf(0) }
-    var scanning by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(0f) }
-    var foundHosts by remember { mutableStateOf<List<LanHostResult>>(emptyList()) }
+    var progress by remember { mutableStateOf<LanScanProgress?>(null) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var query by remember { mutableStateOf("") }
+
+    fun startScan() {
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            val d = netEngine.collectDetails(false)
+            val ip = d.wifiInterface.ipv4.takeIf { it != "N/A" } ?: "192.168.1.10"
+            val gw = d.wifiInterface.gateway.takeIf { it != "N/A" } ?: ip.substringBeforeLast(".") + ".1"
+            lanEngine.scanSubnetFlow(ip, gw, d.wifiBssid).collect { p ->
+                progress = p
+            }
+        }
+    }
+
+    val isScanning = scanJob?.isActive == true
+    val hosts = progress?.hosts.orEmpty().filter { h ->
+        query.isBlank() ||
+            h.ip.contains(query, ignoreCase = true) ||
+            h.hostname.contains(query, ignoreCase = true) ||
+            h.vendor.contains(query, ignoreCase = true) ||
+            h.mac.contains(query, ignoreCase = true)
+    }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TraceXStandardTopBar(title = stringResource(R.string.tool_lan_scanner), onBack = onBack) }
-    ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Varredura (${foundHosts.size})") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Histórico (${history.size})") })
-            }
-
-            if (tab == 0) {
-                Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                scanning = true
-                                foundHosts = emptyList()
-                                progress = 0f
-                                val info = NetworkInfoEngine.loadDetails(context)
-                                val baseIp = if (info.localIpv4 != "--") info.localIpv4 else "192.168.1.1"
-                                val results = LanScannerEngine.scanSubnet(
-                                    cidrBaseIp = baseIp,
-                                    prefixLength = 24,
-                                    gatewayIp = info.gateway,
-                                    gatewayBssid = info.bssid,
-                                    localIp = info.localIpv4,
-                                    onProgress = { done, total -> progress = if (total > 0) done.toFloat() / total else 0f }
-                                )
-                                foundHosts = results
-                                lanDeviceDao.upsertAll(results.map { LanScannerEngine.toEntity(it) })
-                                scanning = false
-                            }
-                        },
-                        enabled = !scanning,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (scanning) "Escaneando sub-rede (BSSID/NetBIOS/SNMP)…" else stringResource(R.string.action_scan)) }
-
-                    if (scanning) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-
-                    if (foundHosts.isNotEmpty()) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        ) {
-                            Text(
-                                text = "MAC obtido via BSSID (roteador), NetBIOS (PCs/NAS), SNMP e ARP. Em dispositivos móveis/IoT sem NetBIOS/SNMP, o Android 11+ bloqueia a tabela ARP sem root.",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(foundHosts, key = { it.ip }) { host ->
-                            val hasRealMac = host.macAddress.length == 17 && host.macAddress.contains(":")
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, if (hasRealMac) StatusGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("${host.ip}  (${host.hostname})", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                                        Text("${host.latencyMs} ms", color = MaterialTheme.colorScheme.primary)
-                                    }
-                                    val sourceTag = if (host.macSource.isNotBlank()) " [${host.macSource}]" else ""
-                                    val macLine = if (host.vendor.isNotBlank()) "MAC: ${host.macAddress}$sourceTag • ${host.vendor}" else "MAC: ${host.macAddress}$sourceTag"
-                                    Text(
-                                        text = macLine,
-                                        fontFamily = FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (hasRealMac) StatusGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (host.openPorts.isNotEmpty()) {
-                                        Text("Portas: ${host.openPorts.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_lan_scanner),
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = { if (isScanning) scanJob?.cancel() else startScan() }) {
+                        Icon(if (isScanning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
                     }
                 }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(history, key = { it.macOrIp }) { dev ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text("${dev.ip} • ${dev.macOrIp}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                                Text("${dev.hostname} • ${dev.vendor}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (isScanning && progress != null) {
+                val p = progress!!
+                val frac = ((p.totalCount - p.remainingCount).toFloat() / p.totalCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+                LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(3.dp))
+            }
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Filtrar IP, nome, MAC ou fabricante...") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        text = "IP atual: ${progress?.currentIp ?: "--"} (${hosts.size})",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (isScanning) "${progress?.remainingCount ?: 0} restantes" else "Pronto",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(hosts, key = { it.ip }) { host ->
+                        LanHostCard(host = host, onOpenWeb = {
+                            val scheme = if (host.openPorts.contains(443)) "https" else "http"
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("$scheme://${host.ip}"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
                             }
-                        }
+                        })
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LanHostCard(host: LanHostResult, onOpenWeb: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+            .clickable(enabled = host.hasWeb, onClick = onOpenWeb)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (host.hostname.isNotBlank()) {
+                Text(host.hostname, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+            Text(host.ip, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+            Text(host.vendor, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (host.openPorts.isNotEmpty()) {
+                Text("Portas: ${host.openPorts.joinToString(", ")}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(host.mac, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (host.isGateway) BadgeTag("G", StatusOrange)
+                if (host.hasWeb) BadgeTag("W", TraceXPrimaryDark)
+                if (host.hasBonjour) BadgeTag("B", Color(0xFF8D6E63))
+                if (host.hasIpv6) BadgeTag("6", StatusPurple)
+                if (host.respondedPing) BadgeTag("P", StatusGreen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeTag(letter: String, bg: Color) {
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .background(bg, RoundedCornerShape(4.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(letter, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }

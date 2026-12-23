@@ -1,74 +1,48 @@
 package com.tracex.app.engine
 
-import com.jcraft.jsch.ChannelShell
+import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.OutputStream
 import java.util.Properties
 
 class SshClientEngine {
     private var session: Session? = null
-    private var channel: ChannelShell? = null
-    private var outputStream: OutputStream? = null
 
-    suspend fun connect(
-        host: String,
-        port: Int,
-        username: String,
-        password: String,
-        onData: (String) -> Unit,
-        onDisconnected: (String) -> Unit
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun connect(host: String, port: Int, user: String, pass: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                disconnect()
+                val jsch = JSch()
+                val s = jsch.getSession(user.trim(), host.trim(), port)
+                s.setPassword(pass)
+                val cfg = Properties()
+                cfg["StrictHostKeyChecking"] = "no"
+                s.setConfig(cfg)
+                s.connect(8000)
+                session = s
+                "Conectado a $user@$host:$port"
+            }
+        }
+
+    suspend fun executeCommand(command: String): String = withContext(Dispatchers.IO) {
+        val s = session ?: return@withContext "Não conectado."
         runCatching {
-            disconnect()
-            val jsch = JSch()
-            val sess = jsch.getSession(username.trim(), host.trim(), port)
-            sess.setPassword(password)
-            val config = Properties()
-            config["StrictHostKeyChecking"] = "no"
-            sess.setConfig(config)
-            sess.connect(10_000)
-
-            val ch = sess.openChannel("shell") as ChannelShell
-            ch.setPtyType("vt100")
+            val ch = s.openChannel("exec") as ChannelExec
+            ch.setCommand(command)
             val input = ch.inputStream
-            val out = ch.outputStream
-            ch.connect(5_000)
-
-            session = sess
-            channel = ch
-            outputStream = out
-
-            Thread {
-                val buf = ByteArray(2048)
-                try {
-                    while (ch.isConnected) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        onData(String(buf, 0, read, Charsets.UTF_8))
-                    }
-                    onDisconnected("Sessão SSH encerrada.")
-                } catch (e: Exception) {
-                    onDisconnected("SSH desconectado: ${e.message}")
-                }
-            }.start()
-        }
-    }
-
-    suspend fun send(text: String) = withContext(Dispatchers.IO) {
-        runCatching {
-            outputStream?.write(text.toByteArray(Charsets.UTF_8))
-            outputStream?.flush()
-        }
+            val err = ch.errStream
+            ch.connect(5000)
+            val outText = input.bufferedReader().readText()
+            val errText = err.bufferedReader().readText()
+            ch.disconnect()
+            (outText + errText).ifBlank { "(sem saída)" }
+        }.getOrElse { "Erro SSH: ${it.message}" }
     }
 
     fun disconnect() {
-        runCatching { channel?.disconnect() }
         runCatching { session?.disconnect() }
-        channel = null
         session = null
-        outputStream = null
     }
 }

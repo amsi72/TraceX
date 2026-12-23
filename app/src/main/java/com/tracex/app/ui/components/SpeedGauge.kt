@@ -1,20 +1,13 @@
 package com.tracex.app.ui.components
 
-import android.graphics.Paint
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,123 +16,77 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
-import com.tracex.app.ui.theme.StatusRed
+import com.tracex.app.ui.theme.StatusOrange
+import com.tracex.app.ui.theme.TraceXPrimaryDark
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun SpeedGauge(
+fun SpeedometerGauge(
     mbps: Double,
     phaseLabel: String,
-    maxScaleMbps: Double = 1000.0,
+    isUpload: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val targetFraction = (mbps / maxScaleMbps).toFloat().coerceIn(0f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "speed_gauge_needle"
-    )
+    val maxScale = when {
+        mbps > 500 -> 1000.0
+        mbps > 100 -> 500.0
+        else -> 100.0
+    }
+    val norm = (mbps / maxScale).toFloat().coerceIn(0f, 1f)
+    val startAngle = 150f
+    val sweepTotal = 240f
+    val needleAngleRad = (startAngle + sweepTotal * norm) * (PI / 180.0)
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val accent = if (isUpload) StatusOrange else StatusGreen
 
-    Box(
-        modifier = modifier
-            .width(276.dp)
-            .height(194.dp),
-        contentAlignment = Alignment.BottomCenter
-    ) {
+    Box(modifier = modifier.size(240.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = 16.dp.toPx()
-            val arcSize = minOf(size.width, size.height * 1.65f) - stroke - 26.dp.toPx()
-            val left = (size.width - arcSize) / 2f
-            val top = 22.dp.toPx()
-            val cx = left + arcSize / 2f
-            val cy = top + arcSize / 2f
-
+            val arcSize = Size(size.width - stroke * 2, size.height - stroke * 2)
+            val topLeft = Offset(stroke, stroke)
             drawArc(
-                color = Color(0xFF1A2A42),
-                startAngle = 160f,
-                sweepAngle = 220f,
+                color = trackColor,
+                startAngle = startAngle,
+                sweepAngle = sweepTotal,
                 useCenter = false,
-                topLeft = Offset(left, top),
-                size = Size(arcSize, arcSize),
+                topLeft = topLeft,
+                size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
-
             drawArc(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(StatusRed, StatusAmber, Color(0xFF4FC3F7), StatusGreen),
-                    startX = left,
-                    endX = left + arcSize
-                ),
-                startAngle = 160f,
-                sweepAngle = 220f * animatedFraction,
+                brush = Brush.sweepGradient(listOf(TraceXPrimaryDark, accent, accent)),
+                startAngle = startAngle,
+                sweepAngle = sweepTotal * norm,
                 useCenter = false,
-                topLeft = Offset(left, top),
-                size = Size(arcSize, arcSize),
+                topLeft = topLeft,
+                size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
-
-            val textPaint = Paint().apply {
-                color = android.graphics.Color.argb(210, 180, 205, 230)
-                textSize = 25f
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = true
-            }
-            val labelR = arcSize / 2f + stroke * 1.18f
-            val tickPositions = listOf(
-                0f to "0",
-                0.2f to "200M",
-                0.4f to "400M",
-                0.6f to "600M",
-                0.8f to "800M",
-                1.0f to "1G"
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension / 2f - stroke * 1.4f
+            val tip = Offset(
+                x = center.x + (radius * cos(needleAngleRad)).toFloat(),
+                y = center.y + (radius * sin(needleAngleRad)).toFloat()
             )
-            tickPositions.forEach { (frac, label) ->
-                val rad = (160.0 + 220.0 * frac) * PI / 180.0
-                val lx = cx + (cos(rad) * labelR).toFloat()
-                val ly = cy + (sin(rad) * labelR).toFloat() + 8f
-                drawContext.canvas.nativeCanvas.drawText(label, lx, ly, textPaint)
-            }
-
-            val pRad = (160.0 + 220.0 * animatedFraction) * PI / 180.0
-            val pOut = arcSize / 2f + stroke * 0.48f
-            val pIn = arcSize / 2f - stroke * 0.80f
-            drawLine(
-                color = Color.White,
-                start = Offset(cx + (cos(pRad) * pIn).toFloat(), cy + (sin(pRad) * pIn).toFloat()),
-                end = Offset(cx + (cos(pRad) * pOut).toFloat(), cy + (sin(pRad) * pOut).toFloat()),
-                strokeWidth = 3.6.dp.toPx(),
-                cap = StrokeCap.Round
-            )
+            drawLine(accent, center, tip, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(accent, radius = 8.dp.toPx(), center = center)
+            drawCircle(Color(0xFF0B1220), radius = 4.dp.toPx(), center = center)
         }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(bottom = 26.dp)
-        ) {
-            val displayVal = if (mbps >= 1000.0) String.format("%.2f", mbps / 1000.0) else String.format("%.1f", mbps)
-            val unit = if (mbps >= 1000.0) "Gbps" else "Mbps"
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(phaseLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                text = displayVal,
-                style = MaterialTheme.typography.headlineLarge,
+                text = "%.1f".format(mbps),
+                fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF4FC3F7)
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Text(
-                text = "$unit • $phaseLabel",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Mbps  •  %.1f MB/s".format(mbps / 8.0), fontSize = 12.sp, color = accent)
         }
     }
 }

@@ -5,10 +5,10 @@ import androidx.room.PrimaryKey
 
 @Entity(tableName = "favorite_hosts")
 data class FavoriteHostEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val label: String,
     val host: String,
-    val port: Int? = null,
+    val port: Int = 80,
     val type: String = "PING",
     val createdAt: Long = System.currentTimeMillis()
 )
@@ -25,7 +25,7 @@ data class LanDeviceEntity(
 
 @Entity(tableName = "speed_records")
 data class SpeedRecordEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val timestamp: Long = System.currentTimeMillis(),
     val downloadMbps: Double,
     val uploadMbps: Double,

@@ -1,20 +1,13 @@
 package com.tracex.app.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,111 +17,151 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusRed
+import com.tracex.app.ui.theme.TraceXPrimaryDark
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun SignalGauge(
+fun CompactArcGauge(
+    dbm: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 110.dp
+) {
+    val norm = ((dbm.coerceIn(-110, -20) + 110) / 90f).coerceIn(0f, 1f)
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val sweepBrush = Brush.sweepGradient(
+        0.0f to StatusRed,
+        0.4f to StatusAmber,
+        0.7f to TraceXPrimaryDark,
+        1.0f to StatusGreen
+    )
+
+    Box(modifier = modifier.size(width = size, height = size * 0.65f), contentAlignment = Alignment.BottomCenter) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 10.dp.toPx()
+            val arcSize = Size(this.size.width - stroke, (this.size.width - stroke))
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            drawArc(
+                color = trackColor,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawArc(
+                brush = sweepBrush,
+                startAngle = 180f,
+                sweepAngle = 180f * norm,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = if (dbm <= -120) "--" else "$dbm",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "dBm",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun SignalNeedleGauge(
     dbm: Int,
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
     val clamped = dbm.coerceIn(-100, -20)
-    val targetFraction = ((clamped + 100f) / 80f).coerceIn(0.02f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
-        label = "signal_gauge_needle"
-    )
-    val activeColor = when {
-        clamped >= -55 -> StatusGreen
-        clamped >= -75 -> StatusAmber
-        else -> StatusRed
-    }
+    val norm = (clamped + 100) / 80f
+    val angleDeg = 180f + (180f * norm)
+    val angleRad = angleDeg * (PI / 180.0)
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
-    Box(
-        modifier = modifier
-            .width(236.dp)
-            .height(164.dp),
-        contentAlignment = Alignment.BottomCenter
-    ) {
+    Box(modifier = modifier.size(width = 240.dp, height = 145.dp), contentAlignment = Alignment.BottomCenter) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 14.dp.toPx()
-            val arcDiameter = minOf(size.width, size.height * 1.65f) - stroke
-            val left = (size.width - arcDiameter) / 2f
-            val top = 10.dp.toPx()
-            val cx = left + arcDiameter / 2f
-            val cy = top + arcDiameter / 2f
+            val stroke = 12.dp.toPx()
+            val diameter = size.width - stroke * 2
+            val topLeft = Offset(stroke, stroke)
+            val arcSize = Size(diameter, diameter)
 
-            // Background track
             drawArc(
-                color = Color(0xFF1A2A42),
+                color = trackColor,
                 startAngle = 180f,
                 sweepAngle = 180f,
                 useCenter = false,
-                topLeft = Offset(left, top),
-                size = Size(arcDiameter, arcDiameter),
+                topLeft = topLeft,
+                size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-
-            // Dynamic gradient fill synchronized with dBm increment
-            val sweepColors = when {
-                animatedFraction < 0.35f -> listOf(StatusRed, StatusRed)
-                animatedFraction < 0.65f -> listOf(StatusRed, StatusAmber)
-                else -> listOf(StatusRed, StatusAmber, StatusGreen)
-            }
-            val gradBrush = Brush.horizontalGradient(
-                colors = sweepColors,
-                startX = left,
-                endX = left + arcDiameter
             )
             drawArc(
-                brush = gradBrush,
+                color = StatusRed,
                 startAngle = 180f,
-                sweepAngle = 180f * animatedFraction,
+                sweepAngle = 50f,
                 useCenter = false,
-                topLeft = Offset(left, top),
-                size = Size(arcDiameter, arcDiameter),
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = TraceXPrimaryDark,
+                startAngle = 230f,
+                sweepAngle = 80f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke)
+            )
+            drawArc(
+                color = StatusGreen,
+                startAngle = 310f,
+                sweepAngle = 50f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
 
-            // Rim pointer marker outside text zone
-            val angleRad = (180.0 + 180.0 * animatedFraction) * PI / 180.0
-            val rOuter = arcDiameter / 2f + stroke * 0.48f
-            val rInner = arcDiameter / 2f - stroke * 0.85f
-            val outerPt = Offset(cx + (cos(angleRad) * rOuter).toFloat(), cy + (sin(angleRad) * rOuter).toFloat())
-            val innerPt = Offset(cx + (cos(angleRad) * rInner).toFloat(), cy + (sin(angleRad) * rInner).toFloat())
+            val center = Offset(size.width / 2f, stroke + diameter / 2f)
+            val radius = diameter / 2f - stroke
+            val tip = Offset(
+                x = center.x + (radius * cos(angleRad)).toFloat(),
+                y = center.y + (radius * sin(angleRad)).toFloat()
+            )
             drawLine(
-                color = Color.White,
-                start = innerPt,
-                end = outerPt,
-                strokeWidth = 3.5.dp.toPx(),
+                color = TraceXPrimaryDark,
+                start = center,
+                end = tip,
+                strokeWidth = 4.dp.toPx(),
                 cap = StrokeCap.Round
             )
-            drawCircle(
-                color = activeColor,
-                radius = 5.5.dp.toPx(),
-                center = outerPt
-            )
+            drawCircle(color = TraceXPrimaryDark, radius = 9.dp.toPx(), center = center)
+            drawCircle(color = Color(0xFF0B1220), radius = 5.dp.toPx(), center = center)
         }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(bottom = 18.dp)
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "$dbm dBm",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "$clamped dBm",
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = activeColor
+                color = TraceXPrimaryDark
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
