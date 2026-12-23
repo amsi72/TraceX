@@ -60,7 +60,10 @@ fun UpnpScanScreen(onBack: () -> Unit) {
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(devices) { d ->
-                    SectionCard(d.ip) {
+                    SectionCard(d.friendlyName.ifBlank { d.ip }) {
+                        DetailRow("IP", d.ip)
+                        if (d.manufacturer.isNotBlank()) DetailRow(stringResource(R.string.wifi_vendor), d.manufacturer)
+                        if (d.modelName.isNotBlank()) DetailRow("Model", d.modelName)
                         DetailRow("Server", d.server)
                         DetailRow("Location", d.location)
                     }

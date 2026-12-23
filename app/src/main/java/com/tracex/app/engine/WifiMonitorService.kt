@@ -7,10 +7,12 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.tracex.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +48,24 @@ class WifiMonitorService : Service() {
             return START_NOT_STICKY
         }
         createChannel()
-        startForeground(NOTIF_ID, buildNotification(getString(R.string.wifi_monitor_active)))
+        val started = runCatching {
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(
+                this,
+                NOTIF_ID,
+                buildNotification(getString(R.string.wifi_monitor_active)),
+                type
+            )
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         _isRunningFlow.value = true
         startMonitoringLoop()
         return START_STICKY
@@ -55,7 +74,7 @@ class WifiMonitorService : Service() {
     @SuppressLint("MissingPermission")
     private fun startMonitoringLoop() {
         if (monitorJob?.isActive == true) return
-        val wifiEngine = WifiAnalyzerEngine(this)
+        val wifiEngine = WifiAnalyzerEngine(applicationContext)
         val nm = getSystemService(NotificationManager::class.java)
         monitorJob = serviceScope.launch {
             while (isActive && _isRunningFlow.value) {
@@ -67,7 +86,7 @@ class WifiMonitorService : Service() {
                 val aps = wifiEngine.scanNetworks()
                 val openCount = aps.count { it.security.equals("Aberta", ignoreCase = true) || it.security.equals("Open", ignoreCase = true) }
                 val summary = getString(R.string.wifi_monitor_summary, ssid, rssi, openCount)
-                nm?.notify(NOTIF_ID, buildNotification(summary))
+                runCatching { nm?.notify(NOTIF_ID, buildNotification(summary)) }
                 delay(15_000L)
             }
         }
@@ -77,6 +96,7 @@ class WifiMonitorService : Service() {
         _isRunningFlow.value = false
         monitorJob?.cancel()
         monitorJob = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 

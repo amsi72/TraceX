@@ -13,6 +13,7 @@ import com.tracex.app.ui.network.LanScanScreen
 import com.tracex.app.ui.network.MacLookupScreen
 import com.tracex.app.ui.network.NetworkDetailsScreen
 import com.tracex.app.ui.network.RouterConfigScreen
+import com.tracex.app.ui.network.SubnetScanScreen
 import com.tracex.app.ui.network.UpnpScanScreen
 import com.tracex.app.ui.network.WifiAnalyzeScreen
 import com.tracex.app.ui.remote.RemoteHubScreen
@@ -53,7 +54,8 @@ fun AppNavGraph(
             ToolsHubScreen(onBack = back, onNavigate = { nav.navigate(it) })
         }
         composable("wifi_analyze") { WifiAnalyzeScreen(onBack = back) }
-        composable("lan_scan") { LanScanScreen(onBack = back) }
+        composable("lan_scan") { LanScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
+        composable("subnet_scan") { SubnetScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
         composable("upnp_scan") { UpnpScanScreen(onBack = back) }
         composable("bonjour_scan") { BonjourScanScreen(onBack = back) }
         composable("network_details") {

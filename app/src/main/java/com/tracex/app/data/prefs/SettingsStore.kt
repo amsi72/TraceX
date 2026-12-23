@@ -8,11 +8,14 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.tracex.app.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "tracex_settings")
 
-class SettingsStore(private val context: Context) {
+class SettingsStore(context: Context) {
+
+    private val appContext: Context = context.applicationContext ?: context
 
     companion object {
         private val KEY_THEME = stringPreferencesKey("theme_mode")
@@ -23,72 +26,85 @@ class SettingsStore(private val context: Context) {
         private val KEY_WIFI_BEEP = booleanPreferencesKey("wifi_beep")
         private val KEY_WIFI_MONITOR = booleanPreferencesKey("wifi_monitor")
         private const val SYNC_PREFS = "tracex_sync_prefs"
-    }
 
-    val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
-        when (prefs[KEY_THEME]) {
-            "AMOLED" -> AppThemeMode.AMOLED
-            "LIGHT" -> AppThemeMode.LIGHT
-            else -> AppThemeMode.DARK
+        fun getLanguageCodeSync(context: Context): String {
+            return runCatching {
+                context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+                    .getString("language_code", "pt") ?: "pt"
+            }.getOrDefault("pt")
         }
     }
 
-    val languageCode: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_LANG] ?: "pt"
-    }
+    val themeMode: Flow<AppThemeMode>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs ->
+                when (prefs[KEY_THEME]) {
+                    "AMOLED" -> AppThemeMode.AMOLED
+                    "LIGHT" -> AppThemeMode.LIGHT
+                    else -> AppThemeMode.DARK
+                }
+            }
 
-    val autoUpdateEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_AUTO_UPDATE] ?: true
-    }
+    val languageCode: Flow<String>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs -> prefs[KEY_LANG] ?: "pt" }
 
-    val lastUpdateCheck: Flow<Long> = context.dataStore.data.map { prefs ->
-        prefs[KEY_LAST_UPDATE_CHECK] ?: 0L
-    }
+    val autoUpdateEnabled: Flow<Boolean>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs -> prefs[KEY_AUTO_UPDATE] ?: true }
 
-    val speedViewMode: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_SPEED_VIEW_MODE] ?: "GAUGE"
-    }
+    val lastUpdateCheck: Flow<Long>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs -> prefs[KEY_LAST_UPDATE_CHECK] ?: 0L }
 
-    val wifiBeepEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_WIFI_BEEP] ?: false
-    }
+    val speedViewMode: Flow<String>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs -> prefs[KEY_SPEED_VIEW_MODE] ?: "CHARTS" }
 
-    val wifiMonitorEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_WIFI_MONITOR] ?: false
-    }
+    val wifiBeepEnabled: Flow<Boolean>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs -> prefs[KEY_WIFI_BEEP] ?: false }
+
+    val wifiMonitorEnabled: Flow<Boolean>
+        get() = appContext.dataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .map { prefs -> prefs[KEY_WIFI_MONITOR] ?: false }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
-        context.dataStore.edit { it[KEY_THEME] = mode.name }
+        appContext.dataStore.edit { it[KEY_THEME] = mode.name }
     }
 
     suspend fun setLanguageCode(code: String) {
-        context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
             .edit().putString("language_code", code).apply()
-        context.dataStore.edit { it[KEY_LANG] = code }
+        appContext.dataStore.edit { it[KEY_LANG] = code }
     }
 
-    fun getLanguageCodeSync(): String {
-        return context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-            .getString("language_code", "pt") ?: "pt"
-    }
+    fun getLanguageCodeSync(): String = getLanguageCodeSync(appContext)
 
     suspend fun setAutoUpdateEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_AUTO_UPDATE] = enabled }
+        appContext.dataStore.edit { it[KEY_AUTO_UPDATE] = enabled }
     }
 
     suspend fun setLastUpdateCheck(ts: Long) {
-        context.dataStore.edit { it[KEY_LAST_UPDATE_CHECK] = ts }
+        appContext.dataStore.edit { it[KEY_LAST_UPDATE_CHECK] = ts }
     }
 
     suspend fun setSpeedViewMode(mode: String) {
-        context.dataStore.edit { it[KEY_SPEED_VIEW_MODE] = mode }
+        appContext.dataStore.edit { it[KEY_SPEED_VIEW_MODE] = mode }
     }
 
     suspend fun setWifiBeepEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_WIFI_BEEP] = enabled }
+        appContext.dataStore.edit { it[KEY_WIFI_BEEP] = enabled }
     }
 
     suspend fun setWifiMonitorEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_WIFI_MONITOR] = enabled }
+        appContext.dataStore.edit { it[KEY_WIFI_MONITOR] = enabled }
     }
 }

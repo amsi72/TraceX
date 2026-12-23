@@ -31,7 +31,15 @@ data class WifiAccessPoint(
     val stationCount: Int?,
     val isConnected: Boolean,
     val mloSummary: String? = null
-)
+) {
+    val widthBoundsText: String
+        get() {
+            val half = widthMhz / 2
+            val low = (centerFreq0Mhz - half).coerceAtLeast(2400)
+            val high = centerFreq0Mhz + half
+            return "$widthMhz MHz ($low–$high MHz)"
+        }
+}
 
 data class ChannelRating(
     val channel: Int,
@@ -44,6 +52,7 @@ data class StabilityResult(
     val gatewayMs: Double,
     val dhcpMs: Double,
     val asyncTaskMs: Double,
+    val qualityFraction: Float,
     val qualityLabel: String
 )
 
@@ -151,13 +160,13 @@ class WifiAnalyzerEngine(private val context: Context) {
         val parts = mutableListOf<String>()
         if (cap.contains("SAE", ignoreCase = true)) {
             if (cap.contains("192", ignoreCase = true)) parts.add("WPA3-SAE (192-bit)")
-            else parts.add("WPA3-SAE (128-bit)")
+            else parts.add("WPA3-SAE")
         }
         if (cap.contains("WPA2", ignoreCase = true)) parts.add("WPA2")
         else if (cap.contains("WPA-", ignoreCase = true)) parts.add("WPA")
         if (cap.contains("WEP", ignoreCase = true)) parts.add("WEP")
         if (cap.contains("WPS", ignoreCase = true)) parts.add("WPS")
-        return if (parts.isEmpty()) "Aberta" else parts.joinToString(" / ")
+        return if (parts.isEmpty()) "Open" else parts.joinToString("/")
     }
 
     fun estimateDistanceFspl(rssiDbm: Int, freqMhz: Int): Double {
@@ -185,30 +194,29 @@ class WifiAnalyzerEngine(private val context: Context) {
                     penalty += if (dist == 0) strengthWeight else strengthWeight * 0.5
                 }
             }
-            val score = (10 - penalty.toInt()).coerceIn(1, 10)
+            val score = (12 - penalty.toInt()).coerceIn(1, 12)
             ChannelRating(channel = ch, band = band, score = score, apCount = count)
         }
     }
 
     suspend fun runStabilityTest(gatewayIp: String, dhcpIp: String): StabilityResult = withContext(Dispatchers.IO) {
-        val gwMs = measureReachability(gatewayIp)
-        val dhcpMs = measureReachability(dhcpIp.ifBlank { gatewayIp })
-        val t0 = System.nanoTime()
-        runCatching { InetAddress.getByName("1.1.1.1").isReachable(400) }
-        val asyncMs = (System.nanoTime() - t0) / 1_000_000.0
+        val gwMs = ToolsEngine.singlePingMs(gatewayIp) ?: 0.0
+        val dhcpTarget = dhcpIp.takeIf { it.isNotBlank() && it != "N/A" } ?: gatewayIp
+        val dhcpMs = ToolsEngine.singlePingMs(dhcpTarget) ?: gwMs
+        val asyncMs = ToolsEngine.singlePingMs("1.1.1.1") ?: 0.0
+        val qualityFraction = when {
+            gwMs <= 0.0 -> 0.12f
+            gwMs <= 5.0 -> 0.92f
+            gwMs <= 12.0 -> 0.78f
+            gwMs <= 25.0 -> 0.55f
+            gwMs <= 60.0 -> 0.35f
+            else -> 0.18f
+        }
         val label = when {
-            gwMs in 0.01..8.0 -> "Ótimo"
-            gwMs in 8.01..25.0 -> "Bom"
+            qualityFraction >= 0.75f -> "Ótimo"
+            qualityFraction >= 0.45f -> "Bom"
             else -> "Fraco"
         }
-        StabilityResult(gwMs, dhcpMs, asyncMs, label)
-    }
-
-    private fun measureReachability(ip: String): Double {
-        if (ip.isBlank() || ip == "N/A") return 0.0
-        val start = System.nanoTime()
-        val ok = runCatching { InetAddress.getByName(ip).isReachable(500) }.getOrDefault(false)
-        val elapsed = (System.nanoTime() - start) / 1_000_000.0
-        return if (ok) elapsed else 0.0
+        StabilityResult(gwMs, dhcpMs, asyncMs, qualityFraction, label)
     }
 }

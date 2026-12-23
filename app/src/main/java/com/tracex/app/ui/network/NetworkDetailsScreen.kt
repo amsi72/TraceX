@@ -114,6 +114,7 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                             Text(stringResource(R.string.refresh))
                         }
                     }
+                    DetailRow("HTTP Proxy", d?.activeHttpProxy ?: "N/A")
                 }
             }
 
@@ -135,6 +136,9 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                             runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                     ) {
+                        DetailRow("Enabled", if (d.wifiEnabled) "Yes" else "No")
+                        DetailRow("Connection State", d.wifiConnectionState)
+                        DetailRow(stringResource(R.string.wifi_dhcp_lease), NetworkInfoEngine.formatLease(d.dhcpLeaseSeconds))
                         DetailRow("SSID", d.wifiSsid)
                         DetailRow("BSSID", d.wifiBssid)
                         DetailRow(stringResource(R.string.wifi_vendor), d.wifiVendor)
@@ -144,7 +148,6 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                         DetailRow(stringResource(R.string.wifi_max_speed), "${d.wifiMaxDownMbps} / ${d.wifiMaxUpMbps} Mbps")
                         DetailRow(stringResource(R.string.net_signal), "${d.wifiRssi} dBm")
                         DetailRow(stringResource(R.string.net_dhcp_server), d.dhcpServer)
-                        DetailRow(stringResource(R.string.wifi_dhcp_lease), NetworkInfoEngine.formatLease(d.dhcpLeaseSeconds))
                         if (d.wifiInterface.gateway != "N/A") {
                             Spacer(Modifier.height(6.dp))
                             Button(
@@ -168,12 +171,18 @@ fun NetworkDetailsScreen(onBack: () -> Unit, onOpenRouter: (String) -> Unit) {
                         d.cellularSims.forEach { sim ->
                             Spacer(Modifier.height(6.dp))
                             Text(sim.slotLabel, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                            DetailRow("Carrier / SIM", "${sim.operatorName} / ${sim.simOperatorName}")
-                            DetailRow("SIM MCC/MNC", sim.simMccMnc)
-                            DetailRow("Net MCC/MNC", sim.netMccMnc)
-                            DetailRow("Type / State", "${sim.networkType} • ${sim.dataState}")
+                            DetailRow("Data State", sim.dataState)
+                            DetailRow("Data Activity", sim.dataActivity)
                             DetailRow("Roaming", if (sim.isRoaming) "Yes" else "No")
-                            DetailRow("Signal / Cell / PCI", "${sim.signalDbm} dBm • CID ${sim.cellId} • PCI ${sim.pci}")
+                            DetailRow("SIM State", sim.simState)
+                            DetailRow("SIM Operator", sim.simOperatorName)
+                            DetailRow("SIM MCC/MNC", sim.simMccMnc)
+                            DetailRow("Operator", sim.operatorName)
+                            DetailRow("Net MCC/MNC", sim.netMccMnc)
+                            DetailRow("Network Type", sim.networkType)
+                            DetailRow("Phone Type", sim.phoneType)
+                            DetailRow("Signal / RSRQ", "${sim.signalDbm} dBm • ${sim.rsrqDb}")
+                            DetailRow("CID / PCI / EARFCN", "${sim.cellId} • ${sim.pci} • ${sim.earfcn}")
                         }
                     }
                 }
@@ -211,10 +220,12 @@ private fun InterfaceCard(
     }) {
         DetailRow("Status", if (snap.isActive) stringResource(R.string.connected) else stringResource(R.string.disconnected))
         DetailRow("IPv4", snap.ipv4)
-        DetailRow("Mask", snap.subnetMask)
-        DetailRow("Gateway", snap.gateway)
-        DetailRow("DNS", if (snap.dnsServers.isEmpty()) "N/A" else snap.dnsServers.joinToString(", "))
+        DetailRow("Subnet Mask", snap.subnetMask)
+        DetailRow("Default Gateway IP", snap.gateway)
+        DetailRow("DNS Server IP", if (snap.dnsServers.isEmpty()) "N/A" else snap.dnsServers.joinToString(", "))
         DetailRow("IPv6", snap.ipv6)
+        DetailRow("Gateway IPv6", snap.ipv6Gateway)
+        DetailRow("DNS IPv6", if (snap.dnsServersV6.isEmpty()) "N/A" else snap.dnsServersV6.joinToString(", "))
         DetailRow("HTTP Proxy", snap.httpProxy)
         extra()
     }

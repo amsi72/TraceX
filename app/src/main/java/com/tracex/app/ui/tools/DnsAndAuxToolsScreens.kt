@@ -352,10 +352,24 @@ fun NetStatsScreen(onBack: () -> Unit) {
     val engine = remember { NetStatsEngine(context) }
     var apps by remember { mutableStateOf<List<AppUsageEntry>>(emptyList()) }
     val hasPerm = engine.hasUsagePermission()
-    val total = engine.getTotalTrafficBytes()
+    var total by remember { mutableStateOf(engine.getTotalTrafficBytes()) }
+    val liveKbps = remember { mutableStateListOf<Double>() }
 
     LaunchedEffect(hasPerm) {
         if (hasPerm) apps = engine.queryTopAppsLast24h()
+    }
+
+    LaunchedEffect(Unit) {
+        var prev = engine.getTotalTrafficBytes()
+        while (true) {
+            kotlinx.coroutines.delay(1500L)
+            val now = engine.getTotalTrafficBytes()
+            total = now
+            val deltaBytes = ((now.first - prev.first) + (now.second - prev.second)).coerceAtLeast(0L)
+            liveKbps.add((deltaBytes / 1024.0) / 1.5)
+            if (liveKbps.size > 30) liveKbps.removeAt(0)
+            prev = now
+        }
     }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_net_stats), onBack) }) { padding ->
@@ -365,6 +379,11 @@ fun NetStatsScreen(onBack: () -> Unit) {
         ) {
             item {
                 SectionCard(stringResource(R.string.netstats_boot_title)) {
+                    com.tracex.app.ui.components.PingLineChart(
+                        samples = liveKbps.toList(),
+                        unitLabel = "KB/s",
+                        height = 130.dp
+                    )
                     DetailRow(stringResource(R.string.netstats_rx), "%.2f MB".format(total.first / 1_048_576.0))
                     DetailRow(stringResource(R.string.netstats_tx), "%.2f MB".format(total.second / 1_048_576.0))
                 }

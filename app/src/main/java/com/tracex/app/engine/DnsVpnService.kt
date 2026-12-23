@@ -26,15 +26,19 @@ class DnsVpnService : VpnService() {
             stopVpn()
             return START_NOT_STICKY
         }
-        val dns1 = intent?.getStringExtra(EXTRA_DNS_1) ?: "1.1.1.1"
-        val dns2 = intent?.getStringExtra(EXTRA_DNS_2) ?: "8.8.8.8"
+        val dns1 = intent?.getStringExtra(EXTRA_DNS_1)?.trim().orEmpty().ifBlank { "1.1.1.1" }
+        val dns2 = intent?.getStringExtra(EXTRA_DNS_2)?.trim().orEmpty()
         runCatching {
             vpnInterface?.close()
             val builder = Builder()
                 .setSession("TraceX Local DNS")
                 .addAddress("10.111.222.1", 24)
+                .allowBypass()
                 .addDnsServer(dns1)
             if (dns2.isNotBlank()) builder.addDnsServer(dns2)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                builder.setMetered(false)
+            }
             vpnInterface = builder.establish()
             _isRunningFlow.value = vpnInterface != null
         }.onFailure {

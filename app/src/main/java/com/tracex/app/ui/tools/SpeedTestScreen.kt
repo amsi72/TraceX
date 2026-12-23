@@ -10,13 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +49,8 @@ import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusOrange
+import com.tracex.app.ui.theme.traceXFilterChipColors
+import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -63,7 +67,7 @@ fun SpeedTestScreen(
     val db = remember { AppDatabase.getInstance(context) }
     val scope = rememberCoroutineScope()
 
-    val viewMode by settings.speedViewMode.collectAsState(initial = "GAUGE")
+    val viewMode by settings.speedViewMode.collectAsState(initial = "CHARTS")
     val history by db.speedRecordDao().observeAll().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(initialShowHistory) }
 
@@ -78,6 +82,11 @@ fun SpeedTestScreen(
                 title = stringResource(if (showHistory) R.string.nav_history else R.string.tool_speed_test),
                 onBack = onBack,
                 actions = {
+                    if (showHistory && history.isNotEmpty()) {
+                        IconButton(onClick = { scope.launch { db.speedRecordDao().clearAll() } }) {
+                            Icon(Icons.Default.Delete, contentDescription = null)
+                        }
+                    }
                     IconButton(onClick = { showHistory = !showHistory }) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.nav_history))
                     }
@@ -96,7 +105,7 @@ fun SpeedTestScreen(
                         SectionCard(stringResource(R.string.nav_history)) {
                             Text(
                                 text = stringResource(R.string.speed_history_empty),
-                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -119,18 +128,18 @@ fun SpeedTestScreen(
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilterChip(
+                            selected = viewMode == "CHARTS",
+                            colors = traceXFilterChipColors(),
+                            onClick = { scope.launch { settings.setSpeedViewMode("CHARTS") } },
+                            label = { Text(stringResource(R.string.speed_view_charts)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, null) }
+                        )
+                        FilterChip(
                             selected = viewMode == "GAUGE",
-                            colors = com.tracex.app.ui.theme.traceXFilterChipColors(),
+                            colors = traceXFilterChipColors(),
                             onClick = { scope.launch { settings.setSpeedViewMode("GAUGE") } },
                             label = { Text(stringResource(R.string.speed_view_gauge)) },
                             leadingIcon = { Icon(Icons.Default.Speed, null) }
-                        )
-                        FilterChip(
-                            selected = viewMode == "CHARTS",
-                            colors = com.tracex.app.ui.theme.traceXFilterChipColors(),
-                            onClick = { scope.launch { settings.setSpeedViewMode("CHARTS") } },
-                            label = { Text(stringResource(R.string.speed_view_charts)) },
-                            leadingIcon = { Icon(Icons.Default.ShowChart, null) }
                         )
                     }
                 }
@@ -150,11 +159,22 @@ fun SpeedTestScreen(
                                 samples = progress.downloadSamples,
                                 lineColor = StatusGreen,
                                 averageLine = progress.downloadMbps.takeIf { it > 0 },
-                                height = 140.dp
+                                unitLabel = "Mbps",
+                                height = 165.dp
                             )
+                            Spacer(Modifier.height(4.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Download: %.1f Mbps".format(progress.downloadMbps), color = StatusGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("%.1f MB/s".format(progress.downloadMbps / 8.0), fontSize = 13.sp)
+                                Text(
+                                    text = "Download: %.1f Mbps".format(progress.downloadMbps),
+                                    color = StatusGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = "%.1f MB/s".format(progress.downloadMbps / 8.0),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
@@ -164,18 +184,29 @@ fun SpeedTestScreen(
                                 samples = progress.uploadSamples,
                                 lineColor = StatusOrange,
                                 averageLine = progress.uploadMbps.takeIf { it > 0 },
-                                height = 140.dp
+                                unitLabel = "Mbps",
+                                height = 165.dp
                             )
+                            Spacer(Modifier.height(4.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Upload: %.1f Mbps".format(progress.uploadMbps), color = StatusOrange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("%.1f MB/s".format(progress.uploadMbps / 8.0), fontSize = 13.sp)
+                                Text(
+                                    text = "Upload: %.1f Mbps".format(progress.uploadMbps),
+                                    color = StatusOrange,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = "%.1f MB/s".format(progress.uploadMbps / 8.0),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
                 }
 
                 item {
-                    SectionCard("MÉTRICAS") {
+                    SectionCard(stringResource(R.string.result_section)) {
                         DetailRow("Download", "%.1f Mbps  (%.1f MB/s)".format(progress.downloadMbps, progress.downloadMbps / 8.0))
                         DetailRow("Upload", "%.1f Mbps  (%.1f MB/s)".format(progress.uploadMbps, progress.uploadMbps / 8.0))
                         DetailRow("Ping / Jitter", "%.1f ms / %.1f ms".format(progress.pingMs, progress.jitterMs))
@@ -199,7 +230,7 @@ fun SpeedTestScreen(
                                                     uploadMbps = p.uploadMbps,
                                                     pingMs = p.pingMs,
                                                     jitterMs = p.jitterMs,
-                                                    networkType = "Ativa",
+                                                    networkType = "Active",
                                                     isp = "Cloudflare"
                                                 )
                                             )
@@ -208,6 +239,7 @@ fun SpeedTestScreen(
                                 }
                             }
                         },
+                        colors = traceXPrimaryButtonColors(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (job?.isActive == true) stringResource(R.string.stop) else stringResource(R.string.start))

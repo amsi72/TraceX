@@ -60,6 +60,8 @@ import com.tracex.app.engine.WolEngine
 import com.tracex.app.ui.components.TerminalKeyBar
 import com.tracex.app.ui.components.TerminalOutputBox
 import com.tracex.app.ui.components.TraceXTopBar
+import com.tracex.app.ui.network.DetailRow
+import com.tracex.app.ui.network.SectionCard
 import com.tracex.app.ui.theme.traceXFilterChipColors
 import com.tracex.app.ui.theme.traceXOutlinedButtonColors
 import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
@@ -488,6 +490,12 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (ftpServerRunning) {
+                        SectionCard(stringResource(R.string.tool_ftp_server)) {
+                            DetailRow("URL", "ftp://${FtpServerService.activeAddress}:${FtpServerService.activePort}")
+                            DetailRow("Folder", FtpServerService.rootPath.ifBlank { "ftp_root" })
+                        }
+                    }
                     Button(
                         onClick = {
                             if (ftpServerRunning) {
@@ -495,7 +503,10 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                 output.add("FTP Server stopped.")
                             } else {
                                 val p = port.toIntOrNull() ?: 2121
-                                context.startForegroundService(Intent(context, FtpServerService::class.java).putExtra("port", p))
+                                androidx.core.content.ContextCompat.startForegroundService(
+                                    context,
+                                    Intent(context, FtpServerService::class.java).putExtra("port", p)
+                                )
                                 output.add("FTP Server started on port $p.")
                             }
                         },

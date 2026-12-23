@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
+import android.telephony.CellInfoWcdma
 import android.telephony.CellSignalStrengthNr
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -29,6 +32,8 @@ data class InterfaceSnapshot(
     val gateway: String = "N/A",
     val dnsServers: List<String> = emptyList(),
     val ipv6: String = "N/A",
+    val ipv6Gateway: String = "N/A",
+    val dnsServersV6: List<String> = emptyList(),
     val httpProxy: String = "N/A"
 )
 
@@ -41,7 +46,11 @@ data class CellularSimInfo(
     val netMccMnc: String,
     val isRoaming: Boolean,
     val dataState: String,
+    val dataActivity: String = "N/A",
+    val simState: String = "N/A",
+    val phoneType: String = "GSM",
     val signalDbm: Int,
+    val rsrqDb: String = "N/A",
     val cellId: String,
     val pci: String,
     val earfcn: String
@@ -51,9 +60,12 @@ data class FullNetworkDetails(
     val activeTransport: String,
     val externalIpv4: String,
     val externalIpv6: String,
+    val activeHttpProxy: String,
     val vpnInterface: InterfaceSnapshot,
     val wifiInterface: InterfaceSnapshot,
     val cellInterface: InterfaceSnapshot,
+    val wifiEnabled: Boolean,
+    val wifiConnectionState: String,
     val wifiSsid: String,
     val wifiBssid: String,
     val wifiVendor: String,
@@ -80,13 +92,21 @@ class NetworkInfoEngine(private val context: Context) {
         .build()
 
     suspend fun fetchExternalIp(ipv6: Boolean = false): String = withContext(Dispatchers.IO) {
-        val url = if (ipv6) "https://api6.ipify.org" else "https://api.ipify.org"
-        runCatching {
-            val req = Request.Builder().url(url).build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string()?.trim().orEmpty().ifBlank { "N/A" } else "N/A"
-            }
-        }.getOrDefault("N/A")
+        val urls = if (ipv6) {
+            listOf("https://api6.ipify.org", "https://v6.ident.me")
+        } else {
+            listOf("https://api.ipify.org", "https://v4.ident.me", "https://checkip.amazonaws.com")
+        }
+        for (url in urls) {
+            val found = runCatching {
+                val req = Request.Builder().url(url).header("User-Agent", "TraceX-Android").build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string()?.trim().orEmpty().takeIf { it.isNotBlank() && it.length < 64 } else null
+                }
+            }.getOrNull()
+            if (found != null) return@withContext found
+        }
+        "N/A"
     }
 
     @SuppressLint("MissingPermission")
@@ -96,6 +116,8 @@ class NetworkInfoEngine(private val context: Context) {
 
         val activeNet = cm.activeNetwork
         val activeCaps = activeNet?.let { cm.getNetworkCapabilities(it) }
+        val activeLp = activeNet?.let { cm.getLinkProperties(it) }
+        val activeHttpProxy = activeLp?.httpProxy?.let { "${it.host}:${it.port}" } ?: "N/A"
         val activeTransport = when {
             activeCaps == null -> "Offline"
             activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
@@ -114,18 +136,23 @@ class NetworkInfoEngine(private val context: Context) {
             val caps = cm.getNetworkCapabilities(net) ?: return@forEach
             val lp = cm.getLinkProperties(net) ?: return@forEach
             val ipv4Link = lp.linkAddresses.firstOrNull { it.address is Inet4Address }
-            val ipv6Link = lp.linkAddresses.firstOrNull { it.address is Inet6Address }
-            val gw = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress ?: "N/A"
-            val dns = lp.dnsServers.mapNotNull { it.hostAddress }
+            val ipv6Link = lp.linkAddresses.firstOrNull { it.address is Inet6Address && !it.address.isLinkLocalAddress }
+                ?: lp.linkAddresses.firstOrNull { it.address is Inet6Address }
+            val gw4 = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress ?: "N/A"
+            val gw6 = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet6Address }?.gateway?.hostAddress ?: "N/A"
+            val dns4 = lp.dnsServers.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
+            val dns6 = lp.dnsServers.filterIsInstance<Inet6Address>().mapNotNull { it.hostAddress }
             val proxy = lp.httpProxy?.let { "${it.host}:${it.port}" } ?: "N/A"
             val snap = InterfaceSnapshot(
                 title = "",
                 isActive = true,
                 ipv4 = ipv4Link?.address?.hostAddress ?: "N/A",
                 subnetMask = prefixToMask(ipv4Link?.prefixLength ?: 0),
-                gateway = gw,
-                dnsServers = dns,
+                gateway = gw4,
+                dnsServers = dns4,
                 ipv6 = ipv6Link?.address?.hostAddress ?: "N/A",
+                ipv6Gateway = gw6,
+                dnsServersV6 = dns6,
                 httpProxy = proxy
             )
             when {
@@ -139,8 +166,10 @@ class NetworkInfoEngine(private val context: Context) {
         val info = runCatching { wm.connectionInfo }.getOrNull()
         @Suppress("DEPRECATION")
         val dhcp = runCatching { wm.dhcpInfo }.getOrNull()
-        val ssid = info?.ssid?.removeSurrounding("\"")?.takeIf { it != "<unknown ssid>" } ?: "N/A"
-        val bssid = info?.bssid ?: "N/A"
+        val wifiEnabled = runCatching { wm.isWifiEnabled }.getOrDefault(false)
+        val wifiState = info?.supplicantState?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Disconnected"
+        val ssid = info?.ssid?.removeSurrounding("\"")?.takeIf { it.isNotBlank() && it != "<unknown ssid>" } ?: "N/A"
+        val bssid = info?.bssid?.takeIf { it != "02:00:00:00:00:00" } ?: "N/A"
         val rssi = info?.rssi ?: -127
         val freq = info?.frequency ?: 0
         val downMbps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -161,16 +190,20 @@ class NetworkInfoEngine(private val context: Context) {
         } else upMbps
 
         val standard = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            when (info?.wifiStandard) {
-                6 -> "Wi-Fi 6 (802.11ax)"
-                8 -> "Wi-Fi 7 (802.11be)"
-                5 -> "Wi-Fi 5 (802.11ac)"
-                4 -> "Wi-Fi 4 (802.11n)"
+            val stdCode = info?.wifiStandard ?: ScanResult.WIFI_STANDARD_UNKNOWN
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    stdCode == ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7 (802.11be)"
+                stdCode == ScanResult.WIFI_STANDARD_11AX ->
+                    if (freq >= 5925) "Wi-Fi 6E (802.11ax)" else "Wi-Fi 6 (802.11ax)"
+                stdCode == ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5 (802.11ac)"
+                stdCode == ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4 (802.11n)"
+                stdCode == ScanResult.WIFI_STANDARD_LEGACY -> "802.11a/b/g"
                 else -> "802.11"
             }
         } else "802.11"
 
-        val dhcpServer = dhcp?.serverAddress?.let { intToIp(it) } ?: wifiSnap.gateway
+        val dhcpServer = dhcp?.serverAddress?.takeIf { it != 0 }?.let { intToIp(it) } ?: wifiSnap.gateway
         val leaseSec = dhcp?.leaseDuration ?: 0
 
         val sims = collectCellularInfo()
@@ -181,9 +214,12 @@ class NetworkInfoEngine(private val context: Context) {
             activeTransport = activeTransport,
             externalIpv4 = extV4,
             externalIpv6 = extV6,
+            activeHttpProxy = activeHttpProxy,
             vpnInterface = vpnSnap,
             wifiInterface = wifiSnap,
             cellInterface = cellSnap,
+            wifiEnabled = wifiEnabled,
+            wifiConnectionState = wifiState,
             wifiSsid = ssid,
             wifiBssid = bssid,
             wifiVendor = OuiLookup.lookup(bssid),
@@ -228,16 +264,44 @@ class NetworkInfoEngine(private val context: Context) {
     private fun extractSimInfo(tm: TelephonyManager, label: String): CellularSimInfo {
         val opName = runCatching { tm.networkOperatorName }.getOrDefault("N/A").ifBlank { "N/A" }
         val simOpName = runCatching { tm.simOperatorName }.getOrDefault("N/A").ifBlank { "N/A" }
+        val simIso = runCatching { tm.simCountryIso }.getOrDefault("").lowercase()
+        val netIso = runCatching { tm.networkCountryIso }.getOrDefault("").lowercase()
         val simOp = runCatching { tm.simOperator }.getOrDefault("")
         val netOp = runCatching { tm.networkOperator }.getOrDefault("")
-        val simMccMnc = if (simOp.length >= 5) "${simOp.substring(0, 3)}/${simOp.substring(3)}" else "N/A"
-        val netMccMnc = if (netOp.length >= 5) "${netOp.substring(0, 3)}/${netOp.substring(3)}" else "N/A"
+        val simMccMnc = if (simOp.length >= 5) {
+            val iso = if (simIso.isNotBlank()) " ($simIso)" else ""
+            "${simOp.substring(0, 3)}/${simOp.substring(3)}$iso"
+        } else "N/A"
+        val netMccMnc = if (netOp.length >= 5) {
+            val iso = if (netIso.isNotBlank()) " ($netIso)" else ""
+            "${netOp.substring(0, 3)}/${netOp.substring(3)}$iso"
+        } else "N/A"
         val roaming = runCatching { tm.isNetworkRoaming }.getOrDefault(false)
         val dataState = when (runCatching { tm.dataState }.getOrDefault(-1)) {
-            TelephonyManager.DATA_CONNECTED -> "Conectado"
-            TelephonyManager.DATA_CONNECTING -> "Conectando"
-            TelephonyManager.DATA_SUSPENDED -> "Suspenso"
-            else -> "Desconectado"
+            TelephonyManager.DATA_CONNECTED -> "Connected"
+            TelephonyManager.DATA_CONNECTING -> "Connecting"
+            TelephonyManager.DATA_SUSPENDED -> "Suspended"
+            else -> "Disconnected"
+        }
+        val dataActivity = when (runCatching { tm.dataActivity }.getOrDefault(0)) {
+            TelephonyManager.DATA_ACTIVITY_IN -> "RX"
+            TelephonyManager.DATA_ACTIVITY_OUT -> "TX"
+            TelephonyManager.DATA_ACTIVITY_INOUT -> "RX/TX"
+            TelephonyManager.DATA_ACTIVITY_DORMANT -> "Dormant"
+            else -> "Idle"
+        }
+        val simState = when (runCatching { tm.simState }.getOrDefault(0)) {
+            TelephonyManager.SIM_STATE_READY -> "Ready"
+            TelephonyManager.SIM_STATE_ABSENT -> "Absent"
+            TelephonyManager.SIM_STATE_PIN_REQUIRED -> "PIN Required"
+            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> "Locked"
+            else -> "Unknown"
+        }
+        val phoneType = when (runCatching { tm.phoneType }.getOrDefault(0)) {
+            TelephonyManager.PHONE_TYPE_GSM -> "GSM"
+            TelephonyManager.PHONE_TYPE_CDMA -> "CDMA"
+            TelephonyManager.PHONE_TYPE_SIP -> "SIP"
+            else -> "None"
         }
         val netType = when (runCatching { tm.dataNetworkType }.getOrDefault(0)) {
             TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
@@ -245,10 +309,12 @@ class NetworkInfoEngine(private val context: Context) {
             TelephonyManager.NETWORK_TYPE_HSPAP, TelephonyManager.NETWORK_TYPE_HSPA -> "3G HSPA+"
             TelephonyManager.NETWORK_TYPE_UMTS -> "3G UMTS"
             TelephonyManager.NETWORK_TYPE_EDGE -> "2G EDGE"
-            else -> "Celular"
+            TelephonyManager.NETWORK_TYPE_GPRS -> "2G GPRS"
+            else -> "Mobile"
         }
 
         var dbm = -110
+        var rsrq = "N/A"
         var cellId = "N/A"
         var pci = "N/A"
         var earfcn = "N/A"
@@ -260,16 +326,30 @@ class NetworkInfoEngine(private val context: Context) {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && reg is CellInfoNr -> {
                     val ss = reg.cellSignalStrength as? CellSignalStrengthNr
                     dbm = ss?.dbm ?: -95
+                    rsrq = ss?.ssRsrq?.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
                     val id = reg.cellIdentity as? android.telephony.CellIdentityNr
-                    cellId = id?.nci?.toString() ?: "N/A"
-                    pci = id?.pci?.toString() ?: "N/A"
-                    earfcn = id?.nrarfcn?.toString() ?: "N/A"
+                    cellId = id?.nci?.takeIf { it != Long.MAX_VALUE }?.toString() ?: "N/A"
+                    pci = id?.pci?.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    earfcn = id?.nrarfcn?.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
                 reg is CellInfoLte -> {
                     dbm = reg.cellSignalStrength.dbm
-                    cellId = reg.cellIdentity.ci.toString()
-                    pci = reg.cellIdentity.pci.toString()
-                    earfcn = reg.cellIdentity.earfcn.toString()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        rsrq = reg.cellSignalStrength.rsrq.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
+                    }
+                    cellId = reg.cellIdentity.ci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    pci = reg.cellIdentity.pci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    earfcn = reg.cellIdentity.earfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                }
+                reg is CellInfoWcdma -> {
+                    dbm = reg.cellSignalStrength.dbm
+                    cellId = reg.cellIdentity.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    pci = reg.cellIdentity.psc.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    earfcn = reg.cellIdentity.uarfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                }
+                reg is CellInfoGsm -> {
+                    dbm = reg.cellSignalStrength.dbm
+                    cellId = reg.cellIdentity.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
             }
         }
@@ -283,7 +363,11 @@ class NetworkInfoEngine(private val context: Context) {
             netMccMnc = netMccMnc,
             isRoaming = roaming,
             dataState = dataState,
+            dataActivity = dataActivity,
+            simState = simState,
+            phoneType = phoneType,
             signalDbm = dbm,
+            rsrqDb = rsrq,
             cellId = cellId,
             pci = pci,
             earfcn = earfcn

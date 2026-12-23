@@ -82,7 +82,7 @@
     <string name="about_auto_update">Verificación automática</string>
     <string name="about_check_update">Buscar actualización</string>
     <string name="about_changelog_title">Historial de Versiones</string>
-    <string name="about_changelog">v1.0 (3) — Auditoría completa: mapa osmdroid en Traceroute, SSH interactivo con barra de teclas, FTP/FTPS con carga/descarga SAF + editor remoto + visor de imágenes, iPerf3 TCP/UDP, benchmark DNS, Wi-Fi Monitor activo + filtros/throttling/MLO, Dev Utils completos, pantallas de Atajos/Documentación/Licencias/Privacidad interna, verificación automática 24h, tema Material 3 completo y traducción 100%% PT/EN/ES.\nv1.0 (2) — Corrección de la lectura de rutas en NetworkInfoEngine.kt.\nv1.0 (1) — Lanzamiento oficial inicial de TraceX.</string>
+    <string name="about_changelog">v1.0 (4) — Corrección crítica de inicio (SettingsStore/DataStore en attachBaseContext), Ping ICMP real en toda la suite (Inicio, Ping Visual, Estabilidad Wi-Fi y Escáner LAN), SpeedTest con streaming en vivo de Descarga/Subida y gráficos en Mbps, Servidor FTP completo (PASV/LIST/RETR/STOR), Analizador Wi-Fi 360 completo (medidor calibrado, radar con ejes/etiquetas, matriz de canales, barra de calidad y detalle de AP), Escáner de Subred CIDR + Historial/Detalle LAN, Detalles de Red IPv4/IPv6 + Dual-SIM, UPnP XML, Router HTTP Auth, caché osmdroid en cacheDir y NetStats en vivo.\nv1.0 (3) — Auditoría completa: mapa osmdroid en Traceroute, SSH interactivo, FTP/FTPS, iPerf3 TCP/UDP, benchmark DNS, Wi-Fi Monitor, Dev Utils, pantallas de sistema, verificación 24h, Material 3 y PT/EN/ES.\nv1.0 (2) — Corrección de la lectura de rutas en NetworkInfoEngine.kt.\nv1.0 (1) — Lanzamiento oficial inicial de TraceX.</string>
     <string name="about_made_with">Hecho con ❤️ para la comunidad por</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">Todos los derechos reservados.</string>
@@ -131,6 +131,9 @@
     <string name="wifi_temporal_title">SEÑAL EN EL TIEMPO (dBm)</string>
     <string name="wifi_sound_alert">Alerta sonora</string>
     <string name="wifi_stability_test">Prueba de estabilidad</string>
+    <string name="wifi_quality_weak">débil</string>
+    <string name="wifi_quality_good">bueno</string>
+    <string name="wifi_quality_great">óptimo</string>
     <string name="wifi_monitor_title">TraceX Wi-Fi Monitor</string>
     <string name="wifi_monitor_active">Monitoreo local de señal activo</string>
     <string name="wifi_monitor_summary">%1$s (%2$d dBm) • %3$d redes abiertas</string>

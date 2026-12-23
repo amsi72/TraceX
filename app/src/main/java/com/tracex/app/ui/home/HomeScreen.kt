@@ -92,6 +92,7 @@ import com.tracex.app.engine.NetStatsEngine
 import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.ui.components.CompactArcGauge
+import com.tracex.app.ui.components.DualSparklineChart
 import com.tracex.app.ui.components.SparklineChart
 import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
@@ -103,7 +104,8 @@ import kotlinx.coroutines.delay
 private data class HomeToolItem(
     val titleRes: Int,
     val route: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val featured: Boolean = true
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,6 +121,7 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var langExpanded by remember { mutableStateOf(false) }
+    var expandDowndetector by remember { mutableStateOf(false) }
 
     var details by remember { mutableStateOf<FullNetworkDetails?>(null) }
     var gwPingMs by remember { mutableDoubleStateOf(0.0) }
@@ -126,10 +129,10 @@ fun HomeScreen(
     var rxMbps by remember { mutableDoubleStateOf(0.0) }
     var txMbps by remember { mutableDoubleStateOf(0.0) }
     val latencySamples = remember { mutableStateListOf<Float>() }
-    val throughputSamples = remember { mutableStateListOf<Float>() }
+    val rxSamples = remember { mutableStateListOf<Float>() }
+    val txSamples = remember { mutableStateListOf<Float>() }
     var downServices by remember { mutableStateOf<List<DowndetectorService>>(emptyList()) }
     var downUpdatedAt by remember { mutableStateOf("--:--") }
-    var selectedNav by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         var prevTraffic = statsEngine.getTotalTrafficBytes()
@@ -143,7 +146,7 @@ fun HomeScreen(
             dnsPingMs = ToolsEngine.singlePingMs("1.1.1.1") ?: 0.0
 
             val samplePing = (if (dnsPingMs > 0) dnsPingMs else gwPingMs).toFloat()
-            latencySamples.add((samplePing / 120f).coerceIn(0.08f, 1f))
+            latencySamples.add((samplePing / 100f).coerceIn(0.08f, 1f))
             if (latencySamples.size > 16) latencySamples.removeAt(0)
 
             val nowTraffic = statsEngine.getTotalTrafficBytes()
@@ -151,10 +154,10 @@ fun HomeScreen(
             txMbps = ((nowTraffic.second - prevTraffic.second).coerceAtLeast(0L) * 8.0) / 3_000_000.0
             prevTraffic = nowTraffic
 
-            val totalMbps = (rxMbps + txMbps).toFloat()
-            val normThroughput = if (totalMbps <= 0.05f) 0.08f else (totalMbps / 50f).coerceIn(0.12f, 1f)
-            throughputSamples.add(normThroughput)
-            if (throughputSamples.size > 16) throughputSamples.removeAt(0)
+            rxSamples.add(if (rxMbps <= 0.05) 0.12f else (rxMbps.toFloat() / 40f).coerceIn(0.16f, 0.95f))
+            txSamples.add(if (txMbps <= 0.05) 0.08f else (txMbps.toFloat() / 40f).coerceIn(0.12f, 0.85f))
+            if (rxSamples.size > 16) rxSamples.removeAt(0)
+            if (txSamples.size > 16) txSamples.removeAt(0)
 
             if (tick % 10 == 0) {
                 val (list, ts) = DowndetectorEngine.fetchLiveServices()
@@ -168,16 +171,28 @@ fun HomeScreen(
 
     val allTools = remember {
         listOf(
-            HomeToolItem(R.string.tool_wifi_analyzer, "wifi_analyze", Icons.Default.Wifi),
-            HomeToolItem(R.string.tool_lan_scanner, "lan_scan", Icons.Default.Lan),
-            HomeToolItem(R.string.tool_speed_test, "speed_test", Icons.Default.Speed),
-            HomeToolItem(R.string.tool_ping, "ping", Icons.Default.NetworkCheck),
-            HomeToolItem(R.string.tool_traceroute, "traceroute", Icons.Default.Route),
-            HomeToolItem(R.string.tool_port_scanner, "port_scan", Icons.Default.Radar),
-            HomeToolItem(R.string.tool_network_details, "network_details", Icons.Default.Router),
-            HomeToolItem(R.string.tool_remote_access, "remote_hub", Icons.Default.Terminal),
-            HomeToolItem(R.string.tool_dns_tools, "dns_tools", Icons.Default.Dns),
-            HomeToolItem(R.string.tool_dev_utils, "dev_utils", Icons.Default.Build)
+            HomeToolItem(R.string.tool_wifi_analyzer, "wifi_analyze", Icons.Default.Wifi, true),
+            HomeToolItem(R.string.tool_lan_scanner, "lan_scan", Icons.Default.Lan, true),
+            HomeToolItem(R.string.tool_speed_test, "speed_test", Icons.Default.Speed, true),
+            HomeToolItem(R.string.tool_ping, "ping", Icons.Default.NetworkCheck, true),
+            HomeToolItem(R.string.tool_traceroute, "traceroute", Icons.Default.Route, true),
+            HomeToolItem(R.string.tool_port_scanner, "port_scan", Icons.Default.Radar, true),
+            HomeToolItem(R.string.tool_network_details, "network_details", Icons.Default.Router, true),
+            HomeToolItem(R.string.tool_remote_access, "remote_hub", Icons.Default.Terminal, true),
+            HomeToolItem(R.string.tool_dns_tools, "dns_tools", Icons.Default.Dns, true),
+            HomeToolItem(R.string.tool_dev_utils, "dev_utils", Icons.Default.Build, true),
+            HomeToolItem(R.string.tool_subnet_scan, "subnet_scan", Icons.Default.Lan, false),
+            HomeToolItem(R.string.tool_visual_ping, "visual_ping", Icons.Default.NetworkCheck, false),
+            HomeToolItem(R.string.tool_upnp, "upnp_scan", Icons.Default.Router, false),
+            HomeToolItem(R.string.tool_bonjour, "bonjour_scan", Icons.Default.Wifi, false),
+            HomeToolItem(R.string.tool_ip_lookup, "ip_lookup", Icons.Default.Language, false),
+            HomeToolItem(R.string.tool_mac_lookup, "mac_lookup", Icons.Default.Info, false),
+            HomeToolItem(R.string.tool_host_converter, "host_converter", Icons.Default.Dns, false),
+            HomeToolItem(R.string.tool_whois, "whois", Icons.Default.Search, false),
+            HomeToolItem(R.string.tool_ip_calc, "ip_calc", Icons.Default.Build, false),
+            HomeToolItem(R.string.tool_web_crawler, "web_crawler", Icons.Default.Language, false),
+            HomeToolItem(R.string.tool_iperf3, "iperf3", Icons.Default.Speed, false),
+            HomeToolItem(R.string.tool_net_stats, "net_stats", Icons.Default.History, false)
         )
     }
 
@@ -185,9 +200,13 @@ fun HomeScreen(
     for (item in allTools) {
         resolvedLabels.add(item to stringResource(item.titleRes))
     }
-    val filteredTools = resolvedLabels
-        .filter { (_, label) -> searchQuery.isBlank() || label.contains(searchQuery, ignoreCase = true) }
-        .map { (item, _) -> item }
+    val filteredTools = if (searchQuery.isBlank()) {
+        allTools.filter { it.featured }
+    } else {
+        resolvedLabels
+            .filter { (_, label) -> label.contains(searchQuery, ignoreCase = true) }
+            .map { (item, _) -> item }
+    }
 
     Scaffold(
         topBar = {
@@ -324,29 +343,29 @@ fun HomeScreen(
             )
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(
-                    selected = selectedNav == 0,
-                    onClick = { selectedNav = 0 },
+                    selected = true,
+                    onClick = {},
                     icon = { Icon(Icons.Default.Home, null) },
                     label = { Text(stringResource(R.string.nav_home), fontSize = 11.sp) },
                     colors = navColors
                 )
                 NavigationBarItem(
-                    selected = selectedNav == 1,
-                    onClick = { selectedNav = 1; onNavigate("lan_scan") },
+                    selected = false,
+                    onClick = { onNavigate("lan_scan") },
                     icon = { Icon(Icons.Default.Radar, null) },
                     label = { Text(stringResource(R.string.nav_scan), fontSize = 11.sp) },
                     colors = navColors
                 )
                 NavigationBarItem(
-                    selected = selectedNav == 2,
-                    onClick = { selectedNav = 2; onNavigate("speed_test_history") },
+                    selected = false,
+                    onClick = { onNavigate("speed_test_history") },
                     icon = { Icon(Icons.Default.History, null) },
                     label = { Text(stringResource(R.string.nav_history), fontSize = 11.sp) },
                     colors = navColors
                 )
                 NavigationBarItem(
-                    selected = selectedNav == 3,
-                    onClick = { selectedNav = 3; onNavigate("settings") },
+                    selected = false,
+                    onClick = { onNavigate("settings") },
                     icon = { Icon(Icons.Default.Settings, null) },
                     label = { Text(stringResource(R.string.nav_settings), fontSize = 11.sp) },
                     colors = navColors
@@ -460,22 +479,48 @@ fun HomeScreen(
                         onClick = { onNavigate("visual_ping") },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Gateway:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = if (gwPingMs > 0) "%.1f ms".format(gwPingMs) else "--",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Gateway:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (gwPingMs > 0) "%.1f ms".format(gwPingMs) else "--",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (gwPingMs > 0) StatusGreen else StatusRed)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("1.1.1.1:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = if (dnsPingMs > 0) "%.1f ms".format(dnsPingMs) else "--",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("1.1.1.1:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (dnsPingMs > 0) "%.1f ms".format(dnsPingMs) else "--",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (dnsPingMs > 0) StatusGreen else StatusRed)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(6.dp))
                         SparklineChart(
@@ -492,9 +537,11 @@ fun HomeScreen(
                         onClick = { onNavigate("speed_test") },
                         modifier = Modifier.weight(1f)
                     ) {
-                        SparklineChart(
-                            points = if (throughputSamples.size >= 2) throughputSamples.toList() else listOf(0.1f, 0.1f),
-                            lineColor = MaterialTheme.colorScheme.primary,
+                        DualSparklineChart(
+                            primaryPoints = if (rxSamples.size >= 2) rxSamples.toList() else listOf(0.14f, 0.14f),
+                            secondaryPoints = if (txSamples.size >= 2) txSamples.toList() else listOf(0.08f, 0.08f),
+                            primaryColor = MaterialTheme.colorScheme.primary,
+                            secondaryColor = StatusOrange,
                             modifier = Modifier.fillMaxWidth().height(34.dp)
                         )
                         Spacer(Modifier.height(6.dp))
@@ -507,9 +554,13 @@ fun HomeScreen(
             }
 
             item {
+                val visibleDown = if (expandDowndetector) downServices else downServices.take(8)
+                val gridHeight = if (expandDowndetector) 290.dp else 142.dp
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandDowndetector = !expandDowndetector },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -547,9 +598,9 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(142.dp)
+                            .height(gridHeight)
                     ) {
-                        items(downServices, key = { it.slug }) { svc ->
+                        items(visibleDown, key = { it.slug }) { svc ->
                             DowndetectorMiniCard(
                                 service = svc,
                                 onClick = {
@@ -567,7 +618,9 @@ fun HomeScreen(
 
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigate("tools_hub") },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -577,9 +630,9 @@ fun HomeScreen(
                         fontSize = 16.sp
                     )
                     Text(
-                        text = stringResource(R.string.tools_available, filteredTools.size),
+                        text = stringResource(R.string.tools_available, allTools.size),
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

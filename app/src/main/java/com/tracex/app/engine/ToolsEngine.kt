@@ -140,12 +140,36 @@ object ToolsEngine {
     }.flowOn(Dispatchers.IO)
 
     suspend fun singlePingMs(host: String): Double? = withContext(Dispatchers.IO) {
+        val clean = host.trim()
+        if (clean.isBlank() || clean == "N/A") return@withContext null
+        val rttRegex = Regex("""time=([0-9.]+)""")
         val t0 = System.nanoTime()
-        val ok = runCatching { InetAddress.getByName(host).isReachable(1000) }.getOrDefault(false)
-        if (ok) (System.nanoTime() - t0) / 1_000_000.0 else null
+        val icmpMs = runCatching {
+            val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", clean)
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().readText()
+            val exit = proc.waitFor()
+            if (exit == 0) {
+                rttRegex.find(out)?.groupValues?.get(1)?.toDoubleOrNull()
+                    ?: ((System.nanoTime() - t0) / 1_000_000.0)
+            } else null
+        }.getOrNull()
+        if (icmpMs != null) return@withContext icmpMs
+
+        // Fallback TCP connect probe (80 / 443 / 53) when ICMP is filtered
+        for (port in listOf(443, 80, 53)) {
+            val s0 = System.nanoTime()
+            val ok = runCatching {
+                Socket().use { it.connect(InetSocketAddress(clean, port), 800) }
+                true
+            }.getOrDefault(false)
+            if (ok) return@withContext (System.nanoTime() - s0) / 1_000_000.0
+        }
+        null
     }
 
-    fun tracerouteFlow(host: String, maxHops: Int = 20): Flow<TracerouteHop> = flow {
+    fun tracerouteFlow(host: String, maxHops: Int = 30): Flow<TracerouteHop> = flow {
         val targetIp = runCatching { InetAddress.getByName(host.trim()).hostAddress }.getOrNull()
         if (targetIp == null) {
             emit(TracerouteHop(1, "Host não resolvido", null, ""))
@@ -155,6 +179,7 @@ object ToolsEngine {
         val rttRegex = Regex("""time=([0-9.]+)""")
 
         for (ttl in 1..maxHops) {
+            val t0 = System.nanoTime()
             val proc = runCatching {
                 ProcessBuilder("/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", "2", targetIp)
                     .redirectErrorStream(true)
@@ -162,6 +187,7 @@ object ToolsEngine {
             }.getOrNull() ?: break
             val output = proc.inputStream.bufferedReader().readText()
             proc.waitFor()
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
 
             val lines = output.lines()
             val hopLine = lines.firstOrNull {
@@ -169,6 +195,7 @@ object ToolsEngine {
             }.orEmpty()
             val hopIp = ipRegex.find(hopLine)?.groupValues?.get(1) ?: "*"
             val rtt = rttRegex.find(output)?.groupValues?.get(1)?.toDoubleOrNull()
+                ?: if (hopIp != "*") elapsedMs else null
 
             val geo = if (hopIp != "*" && !isPrivateIp(hopIp)) lookupIpGeo(hopIp) else null
             val loc = geo?.let { listOf(it.city, it.country).filter { p -> p.isNotBlank() && p != "N/A" }.joinToString(", ") }.orEmpty()

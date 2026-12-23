@@ -10,6 +10,18 @@
 -keep class com.tracex.app.data.db.** { *; }
 -keepclassmembers class * extends androidx.room.RoomDatabase { *; }
 
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+
+-keep class coil3.** { *; }
+-keep class coil.** { *; }
+-dontwarn coil.**
+
 -dontwarn javax.naming.**
 -dontwarn org.ietf.jgss.**
 -dontwarn java.lang.management.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

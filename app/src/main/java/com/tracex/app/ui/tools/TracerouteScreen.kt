@@ -93,10 +93,17 @@ fun TracerouteScreen(onBack: () -> Unit) {
 
             if (geoHops.isNotEmpty()) {
                 SectionCard(stringResource(R.string.traceroute_map)) {
+                    var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+                    androidx.compose.runtime.DisposableEffect(mapViewRef) {
+                        mapViewRef?.onResume()
+                        onDispose {
+                            mapViewRef?.onPause()
+                        }
+                    }
                     AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(190.dp)
+                            .height(200.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
                         factory = { ctx ->
@@ -105,6 +112,8 @@ fun TracerouteScreen(onBack: () -> Unit) {
                                 setTileSource(TileSourceFactory.MAPNIK)
                                 setMultiTouchControls(true)
                                 controller.setZoom(3.5)
+                                onResume()
+                                mapViewRef = this
                             }
                         },
                         update = { map ->

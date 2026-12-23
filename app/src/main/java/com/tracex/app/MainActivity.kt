@@ -2,6 +2,7 @@ package com.tracex.app
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -12,7 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.content.ContextCompat
 import com.tracex.app.data.prefs.SettingsStore
 import com.tracex.app.engine.UpdateChecker
 import com.tracex.app.navigation.AppNavGraph
@@ -29,39 +32,44 @@ class MainActivity : ComponentActivity() {
     ) { _ -> }
 
     override fun attachBaseContext(newBase: Context) {
-        val code = SettingsStore(newBase).getLanguageCodeSync()
-        val locale = Locale(code)
-        Locale.setDefault(locale)
-        val cfg = Configuration(newBase.resources.configuration)
-        cfg.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(cfg))
+        val localizedContext = runCatching {
+            val code = SettingsStore.getLanguageCodeSync(newBase)
+            val locale = Locale(code)
+            Locale.setDefault(locale)
+            val cfg = Configuration(newBase.resources.configuration)
+            cfg.setLocale(locale)
+            newBase.createConfigurationContext(cfg)
+        }.getOrDefault(newBase)
+        super.attachBaseContext(localizedContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestCorePermissions()
 
-        val settings = SettingsStore(this)
         val initialRoute = intent?.getStringExtra("route")?.takeIf { it.isNotBlank() } ?: "home"
 
         setContent {
+            val settings = remember { SettingsStore(applicationContext) }
             val themeMode by settings.themeMode.collectAsState(initial = AppThemeMode.DARK)
             val autoUpdate by settings.autoUpdateEnabled.collectAsState(initial = true)
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(autoUpdate) {
                 if (autoUpdate) {
-                    val lastCheck = settings.lastUpdateCheck.first()
-                    val now = System.currentTimeMillis()
-                    if (now - lastCheck >= 24L * 60L * 60L * 1000L) {
-                        settings.setLastUpdateCheck(now)
-                        UpdateChecker.checkLatestRelease().onSuccess { rel ->
-                            if (rel.isNewer) {
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    getString(R.string.update_available, rel.versionTag),
-                                    Toast.LENGTH_LONG
-                                ).show()
+                    runCatching {
+                        val lastCheck = settings.lastUpdateCheck.first()
+                        val now = System.currentTimeMillis()
+                        if (now - lastCheck >= 24L * 60L * 60L * 1000L) {
+                            settings.setLastUpdateCheck(now)
+                            UpdateChecker.checkLatestRelease().onSuccess { rel ->
+                                if (rel.isNewer) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        getString(R.string.update_available, rel.versionTag),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         }
                     }
@@ -83,14 +91,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestCorePermissions() {
-        val perms = mutableListOf(
+        val required = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.READ_PHONE_STATE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            required.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        permLauncher.launch(perms.toTypedArray())
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            permLauncher.launch(missing.toTypedArray())
+        }
     }
 }

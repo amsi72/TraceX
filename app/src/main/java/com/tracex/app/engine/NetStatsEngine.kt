@@ -51,16 +51,21 @@ class NetStatsEngine(private val context: Context) {
         val start = end - 24L * 3600L * 1000L
         val totals = HashMap<Int, Pair<Long, Long>>()
 
-        runCatching {
-            @Suppress("DEPRECATION")
-            val stats = nsm.querySummary(ConnectivityManager.TYPE_WIFI, "", start, end)
-            val bucket = NetworkStats.Bucket()
-            while (stats.hasNextBucket()) {
-                stats.getNextBucket(bucket)
-                val prev = totals[bucket.uid] ?: Pair(0L, 0L)
-                totals[bucket.uid] = Pair(prev.first + bucket.rxBytes, prev.second + bucket.txBytes)
+        val types = listOf(
+            @Suppress("DEPRECATION") ConnectivityManager.TYPE_WIFI,
+            @Suppress("DEPRECATION") ConnectivityManager.TYPE_MOBILE
+        )
+        types.forEach { netType ->
+            runCatching {
+                val stats = nsm.querySummary(netType, null, start, end)
+                val bucket = NetworkStats.Bucket()
+                while (stats.hasNextBucket()) {
+                    stats.getNextBucket(bucket)
+                    val prev = totals[bucket.uid] ?: Pair(0L, 0L)
+                    totals[bucket.uid] = Pair(prev.first + bucket.rxBytes, prev.second + bucket.txBytes)
+                }
+                stats.close()
             }
-            stats.close()
         }
 
         totals.entries.mapNotNull { (uid, pair) ->

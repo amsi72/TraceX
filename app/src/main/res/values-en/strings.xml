@@ -82,7 +82,7 @@
     <string name="about_auto_update">Automatic check</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_changelog_title">Version History</string>
-    <string name="about_changelog">v1.0 (3) — Full audit &amp; upgrade: osmdroid map in Traceroute, interactive SSH shell with keybar, FTP/FTPS with SAF upload/download + remote editor + image viewer, iPerf3 TCP/UDP, DNS benchmark, active Wi-Fi Monitor + filters/throttling/MLO, full Dev Utils, Shortcuts/Docs/Licenses/Privacy screens, 24h auto-update check, complete Material 3 theme, and 100%% PT/EN/ES i18n.\nv1.0 (2) — Fixed route table lookup in NetworkInfoEngine.kt.\nv1.0 (1) — Official initial release of TraceX.</string>
+    <string name="about_changelog">v1.0 (4) — Critical startup fix (SettingsStore/DataStore in attachBaseContext), real ICMP Ping across the suite (Home, Visual Ping, Wi-Fi Stability, LAN Scanner), live streaming Download/Upload SpeedTest with Mbps scale charts, full FTP Server (PASV/LIST/RETR/STOR), upgraded Wi-Fi 360 Analyzer (calibrated gauge, labeled radar, channel rating matrix, quality bar &amp; AP detail), CIDR Subnet Scanner + LAN History/Detail, dual-stack IPv4/IPv6 + Dual-SIM Network Details, UPnP XML, Router HTTP Auth, osmdroid cacheDir tiles, and live NetStats.\nv1.0 (3) — Full audit &amp; upgrade: osmdroid map in Traceroute, interactive SSH, FTP/FTPS, iPerf3 TCP/UDP, DNS benchmark, Wi-Fi Monitor, Dev Utils, system screens, 24h auto-update check, Material 3 theme, and 100%% PT/EN/ES i18n.\nv1.0 (2) — Fixed route table lookup in NetworkInfoEngine.kt.\nv1.0 (1) — Official initial release of TraceX.</string>
     <string name="about_made_with">Made with ❤️ for the community by</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">All rights reserved.</string>
@@ -131,6 +131,9 @@
     <string name="wifi_temporal_title">SIGNAL OVER TIME (dBm)</string>
     <string name="wifi_sound_alert">Sound alert</string>
     <string name="wifi_stability_test">Stability test</string>
+    <string name="wifi_quality_weak">weak</string>
+    <string name="wifi_quality_good">good</string>
+    <string name="wifi_quality_great">great</string>
     <string name="wifi_monitor_title">TraceX Wi-Fi Monitor</string>
     <string name="wifi_monitor_active">Local signal monitoring active</string>
     <string name="wifi_monitor_summary">%1$s (%2$d dBm) • %3$d open networks</string>

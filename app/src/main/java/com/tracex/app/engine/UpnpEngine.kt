@@ -4,18 +4,30 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 
 data class UpnpDevice(
     val ip: String,
     val location: String,
     val server: String,
-    val usn: String
+    val usn: String,
+    val friendlyName: String = "",
+    val manufacturer: String = "",
+    val modelName: String = "",
+    val deviceType: String = ""
 )
 
 class UpnpEngine(private val context: Context) {
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.SECONDS)
+        .build()
 
     suspend fun discover(): List<UpnpDevice> = withContext(Dispatchers.IO) {
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -48,6 +60,7 @@ class UpnpEngine(private val context: Context) {
                             else null
                         }.toMap()
                         val loc = headers["location"] ?: continue
+                        if (results.containsKey(loc)) continue
                         val ip = pkt.address.hostAddress ?: "N/A"
                         results[loc] = UpnpDevice(
                             ip = ip,
@@ -62,6 +75,28 @@ class UpnpEngine(private val context: Context) {
             }
         }
         runCatching { if (lock.isHeld) lock.release() }
-        results.values.toList()
+
+        results.values.map { dev ->
+            enrichFromXml(dev)
+        }
+    }
+
+    private fun enrichFromXml(dev: UpnpDevice): UpnpDevice {
+        val xml = runCatching {
+            httpClient.newCall(Request.Builder().url(dev.location).build()).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+        if (xml.isBlank()) return dev
+        fun tag(name: String): String {
+            val regex = Regex("""<$name[^>]*>(.*?)</$name>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            return regex.find(xml)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        }
+        return dev.copy(
+            friendlyName = tag("friendlyName"),
+            manufacturer = tag("manufacturer"),
+            modelName = tag("modelName"),
+            deviceType = tag("deviceType")
+        )
     }
 }

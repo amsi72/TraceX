@@ -31,6 +31,7 @@ fun ToolsHubScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val itemsList = listOf(
         R.string.tool_wifi_analyzer to "wifi_analyze",
         R.string.tool_lan_scanner to "lan_scan",
+        R.string.tool_subnet_scan to "subnet_scan",
         R.string.tool_upnp to "upnp_scan",
         R.string.tool_bonjour to "bonjour_scan",
         R.string.tool_network_details to "network_details",
