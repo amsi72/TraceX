@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">TraceX</string>
     <string name="nav_home">Inicio</string>
@@ -75,7 +75,7 @@
     <string name="about_auto_update">Verificación automática</string>
     <string name="about_check_update">Buscar actualización</string>
     <string name="about_changelog_title">Historial de Versiones</string>
-    <string name="about_changelog">v1.0 (1) — Lanzamiento oficial inicial de TraceX con panel en vivo, bloque Downdetector, Analizador Wi-Fi 4/5/6/6E/7, Escáner LAN/UPnP/Bonjour, Speed Test (Velocímetro y Gráficos), Ping, Traceroute, Port Scanner, DNS, Acceso Remoto (SSH/Telnet/FTP/WoL) y Utilidades Dev.</string>
+    <string name="about_changelog">v1.0 (2) — Corrección de la lectura de rutas en NetworkInfoEngine.kt (compatibilidad con RouteInfo en Android). v1.0 (1) — Lanzamiento oficial inicial de TraceX con panel en vivo, bloque Downdetector, Analizador Wi-Fi 4/5/6/6E/7, Escáner LAN/UPnP/Bonjour, Speed Test (Velocímetro y Gráficos), Ping, Traceroute, Port Scanner, DNS, Acceso Remoto (SSH/Telnet/FTP/WoL) y Utilidades Dev.</string>
     <string name="about_made_with">Hecho con ❤️ para la comunidad por</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">Todos los derechos reservados.</string>

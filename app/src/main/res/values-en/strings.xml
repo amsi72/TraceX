@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">TraceX</string>
     <string name="nav_home">Home</string>
@@ -75,7 +75,7 @@
     <string name="about_auto_update">Automatic check</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_changelog_title">Version History</string>
-    <string name="about_changelog">v1.0 (1) — Official initial release of TraceX featuring live dashboard, Downdetector block, Wi-Fi 4/5/6/6E/7 Analyzer, LAN/UPnP/Bonjour Scanner, Speed Test (Speedometer &amp; Charts), Ping, Traceroute, Port Scanner, DNS tools, Remote Access (SSH/Telnet/FTP/WoL), and Dev Utilities.</string>
+    <string name="about_changelog">v1.0 (2) — Fixed route table interface lookup in NetworkInfoEngine.kt (Android RouteInfo compatibility). v1.0 (1) — Official initial release of TraceX featuring live dashboard, Downdetector block, Wi-Fi 4/5/6/6E/7 Analyzer, LAN/UPnP/Bonjour Scanner, Speed Test (Speedometer &amp; Charts), Ping, Traceroute, Port Scanner, DNS tools, Remote Access (SSH/Telnet/FTP/WoL), and Dev Utilities.</string>
     <string name="about_made_with">Made with ❤️ for the community by</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">All rights reserved.</string>

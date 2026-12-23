@@ -300,7 +300,7 @@ class NetworkInfoEngine(private val context: Context) {
                 lp.routes.forEach { r ->
                     val dst = r.destination.toString()
                     val gw = r.gateway?.hostAddress ?: "direct"
-                    val iface = r.interfaceName ?: lp.interfaceName ?: "net"
+                    val iface = lp.interfaceName ?: "net"
                     list.add("$dst via $gw dev $iface")
                 }
             }
