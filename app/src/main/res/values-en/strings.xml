@@ -82,7 +82,7 @@
     <string name="about_auto_update">Automatic check</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_changelog_title">Version History</string>
-    <string name="about_changelog">v1.1\n- Clean redesigned UI with deduplicated hamburger navigation drawer\n- New realistic adaptive TraceX app icon\n- Streamlined home dashboard (Wi-Fi, Dual-SIM Cellular, Live Latency &amp; 4x2 Brazil + Global Downdetector)\n- LAN Scanner with mandatory MAC display (multi-protocol resolution) and CIDR tab\n- Web and 720p/1080p Video Streaming diagnostic tests\n- Per-app data usage with period filters (24h/5d/7d/30d), sorting and app icons\n- Direct in-app APK updater without uninstalling or leaving to browser\n\nv1.0\n- Initial complete release of TraceX suite</string>
+    <string name="about_changelog">v1.2\n- Real HD video player (MediaPlayer + TextureView) in Video Streaming with real Playback (ms), Buffer (ms), resolution &amp; Mbps telemetry + real WebView preview in Web Test\n- Redesigned glowing animated Speedometer without overlapping digits + fixed Ping/Jitter &amp; Upload engine + Hourly Statistics chart\n- Ultra-smooth spring-animated Wi-Fi analog needle (450 ms), expandable interactive Channels with 14 animated blocks, and Filter/Sort dialogs\n- Fixed Whois (HTTPS RDAP fallback), IP Lookup (HTTPS ipwho.is), Web Crawler, DNS Reputation, Port Scanner (auto-gateway) &amp; iPerf3 (public presets + live chart)\n- Quick tool search (🔍) in top bar and direct in-app updates\n\nv1.1\n- Clean redesigned UI with hamburger drawer, realistic adaptive icon, 4x2 Brazil + Global Downdetector &amp; mandatory LAN MAC</string>
     <string name="about_made_with">Made with ❤️ for the community by</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">All rights reserved.</string>
@@ -375,4 +375,20 @@
     <string name="wv_tab_web">Web Test</string>
     <string name="wv_total_time">Total time</string>
     <string name="wv_url_hint">URL (empty = random)</string>
+    <string name="apply">Apply</string>
+    <string name="home_search_hint">e.g. ping, mac, dns, ssh, video...</string>
+    <string name="home_search_tools">Search tools</string>
+    <string name="port_none_found">No open TCP ports found on this target.</string>
+    <string name="reset">Reset</string>
+    <string name="speed_done">DONE</string>
+    <string name="wifi_channel_clear">Channel clear of direct interference.</string>
+    <string name="wifi_filter_dialog_title">Access Point Filter</string>
+    <string name="wifi_freq_label">Frequency</string>
+    <string name="wifi_min_signal_label">Minimum signal strength (dBm)</string>
+    <string name="wifi_sort_dialog_title">Select sort order</string>
+    <string name="wifi_sort_none">No sorting</string>
+    <string name="wifi_sort_open">Open / known</string>
+    <string name="port_range">Port range</string>
 </resources>
+
+

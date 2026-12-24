@@ -143,13 +143,30 @@ fun TracerouteScreen(onBack: () -> Unit) {
                 }
             }
 
+            if (hops.isNotEmpty()) {
+                val totalMs = hops.mapNotNull { it.rttMs }.sum()
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Hops: ${hops.size}", color = MaterialTheme.colorScheme.primary)
+                    Text("Total: %.2f ms".format(totalMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(hops) { hop ->
-                    SectionCard(stringResource(R.string.traceroute_hop, hop.ttl, hop.ip)) {
-                        DetailRow("RTT", hop.rttMs?.let { "%.1f ms".format(it) } ?: "*")
+                    val titleText = if (hop.hostname.isNotBlank()) {
+                        "%02d  •  %s".format(hop.ttl, hop.hostname)
+                    } else {
+                        stringResource(R.string.traceroute_hop, hop.ttl, hop.ip)
+                    }
+                    SectionCard(titleText) {
+                        DetailRow("IP", hop.ip)
+                        DetailRow("RTT", hop.rttMs?.let { "%.2f ms".format(it) } ?: "*")
                         if (hop.location.isNotBlank()) {
                             DetailRow(stringResource(R.string.traceroute_location), hop.location)
                         }

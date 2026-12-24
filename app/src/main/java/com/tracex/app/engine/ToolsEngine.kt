@@ -26,7 +26,8 @@ data class TracerouteHop(
     val rttMs: Double?,
     val location: String = "",
     val lat: Double? = null,
-    val lon: Double? = null
+    val lon: Double? = null,
+    val hostname: String = ""
 )
 
 data class PortScanResult(
@@ -48,8 +49,9 @@ data class IpGeoInfo(
 
 object ToolsEngine {
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 
     val commonPorts = listOf(
@@ -116,7 +118,7 @@ object ToolsEngine {
                     } else {
                         emit("seq=$seq timeout em $cleanHost:$port")
                     }
-                    kotlinx.coroutines.delay(500)
+                    kotlinx.coroutines.delay(450)
                 }
                 val avg = if (times.isNotEmpty()) times.average() else 0.0
                 emit("--- Resumo: $okCount/$count recebidos, média=%.2f ms ---".format(avg))
@@ -128,12 +130,14 @@ object ToolsEngine {
                 for (seq in 1..count) {
                     val t0 = System.nanoTime()
                     val code = runCatching {
-                        httpClient.newCall(Request.Builder().url(url).head().build()).execute().use { it.code }
+                        httpClient.newCall(
+                            Request.Builder().url(url).head().header("User-Agent", "TraceX-Android").build()
+                        ).execute().use { it.code }
                     }.getOrDefault(-1)
                     val ms = (System.nanoTime() - t0) / 1_000_000.0
                     if (code > 0) emit("seq=$seq HTTP $code tempo=%.1f ms".format(ms))
                     else emit("seq=$seq falha de conexão")
-                    kotlinx.coroutines.delay(500)
+                    kotlinx.coroutines.delay(450)
                 }
             }
         }
@@ -157,7 +161,6 @@ object ToolsEngine {
         }.getOrNull()
         if (icmpMs != null) return@withContext icmpMs
 
-        // Fallback TCP connect probe (80 / 443 / 53) when ICMP is filtered
         for (port in listOf(443, 80, 53)) {
             val s0 = System.nanoTime()
             val ok = runCatching {
@@ -169,7 +172,7 @@ object ToolsEngine {
         null
     }
 
-    fun tracerouteFlow(host: String, maxHops: Int = 30): Flow<TracerouteHop> = flow {
+    fun tracerouteFlow(host: String, maxHops: Int = 24): Flow<TracerouteHop> = flow {
         val targetIp = runCatching { InetAddress.getByName(host.trim()).hostAddress }.getOrNull()
         if (targetIp == null) {
             emit(TracerouteHop(1, "Host não resolvido", null, ""))
@@ -177,6 +180,7 @@ object ToolsEngine {
         }
         val ipRegex = Regex("""(\d{1,3}(?:\.\d{1,3}){3})""")
         val rttRegex = Regex("""time=([0-9.]+)""")
+        var consecutiveTimeouts = 0
 
         for (ttl in 1..maxHops) {
             val t0 = System.nanoTime()
@@ -197,16 +201,40 @@ object ToolsEngine {
             val rtt = rttRegex.find(output)?.groupValues?.get(1)?.toDoubleOrNull()
                 ?: if (hopIp != "*") elapsedMs else null
 
+            val revHost = if (hopIp != "*") {
+                runCatching {
+                    val h = InetAddress.getByName(hopIp).canonicalHostName
+                    if (h != hopIp) h else ""
+                }.getOrDefault("")
+            } else ""
+
             val geo = if (hopIp != "*" && !isPrivateIp(hopIp)) lookupIpGeo(hopIp) else null
             val loc = geo?.let { listOf(it.city, it.country).filter { p -> p.isNotBlank() && p != "N/A" }.joinToString(", ") }.orEmpty()
 
-            emit(TracerouteHop(ttl = ttl, ip = hopIp, rttMs = rtt, location = loc, lat = geo?.lat, lon = geo?.lon))
+            emit(TracerouteHop(ttl = ttl, ip = hopIp, rttMs = rtt, location = loc, lat = geo?.lat, lon = geo?.lon, hostname = revHost))
             if (hopIp == targetIp) break
+            if (hopIp == "*") {
+                consecutiveTimeouts++
+                if (consecutiveTimeouts >= 5) {
+                    // Emit final reachable target probe if intermediate hops block ICMP TTL exceeded
+                    val directMs = singlePingMs(targetIp)
+                    if (directMs != null) {
+                        val destGeo = if (!isPrivateIp(targetIp)) lookupIpGeo(targetIp) else null
+                        val destLoc = destGeo?.let { listOf(it.city, it.country).filter { p -> p.isNotBlank() && p != "N/A" }.joinToString(", ") }.orEmpty()
+                        emit(TracerouteHop(ttl = ttl + 1, ip = targetIp, rttMs = directMs, location = destLoc, lat = destGeo?.lat, lon = destGeo?.lon, hostname = host.trim()))
+                    }
+                    break
+                }
+            } else {
+                consecutiveTimeouts = 0
+            }
         }
     }.flowOn(Dispatchers.IO)
 
-    suspend fun scanPorts(host: String, ports: List<Int>, timeoutMs: Int = 300): List<PortScanResult> =
+    suspend fun scanPorts(host: String, ports: List<Int>, timeoutMs: Int = 350): List<PortScanResult> =
         withContext(Dispatchers.IO) {
+            val clean = host.trim()
+            if (clean.isBlank()) return@withContext emptyList()
             val sem = Semaphore(48)
             val serviceMap = commonPorts.toMap()
             coroutineScope {
@@ -215,7 +243,7 @@ object ToolsEngine {
                         sem.withPermit {
                             val open = runCatching {
                                 Socket().use { s ->
-                                    s.connect(InetSocketAddress(host.trim(), port), timeoutMs)
+                                    s.connect(InetSocketAddress(clean, port), timeoutMs)
                                     true
                                 }
                             }.getOrDefault(false)
@@ -233,7 +261,9 @@ object ToolsEngine {
     suspend fun whoisQuery(domainOrIp: String): String = withContext(Dispatchers.IO) {
         val target = domainOrIp.trim()
         if (target.isBlank()) return@withContext "Informe um domínio ou IP."
-        runCatching {
+
+        // Primary: TCP port 43 WHOIS
+        val port43 = runCatching {
             val firstResp = queryWhoisServer("whois.iana.org", target)
             val referLine = firstResp.lines().firstOrNull { it.startsWith("refer:", ignoreCase = true) }
             val referServer = referLine?.substringAfter(":")?.trim()
@@ -242,13 +272,43 @@ object ToolsEngine {
             } else {
                 firstResp
             }
-        }.getOrElse { "Erro na consulta Whois: ${it.message}" }
+        }.getOrNull()
+        if (!port43.isNullOrBlank()) return@withContext port43
+
+        // Reliable HTTPS RDAP fallback when carrier/Wi-Fi blocks TCP port 43
+        runCatching {
+            val isIp = Regex("""^(\d{1,3}\.){3}\d{1,3}$""").matches(target) || target.contains(":")
+            val rdapUrl = if (isIp) "https://rdap.org/ip/$target" else "https://rdap.org/domain/$target"
+            val req = Request.Builder().url(rdapUrl).header("Accept", "application/rdap+json").header("User-Agent", "TraceX-Android").build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("RDAP HTTP ${resp.code}")
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                val sb = StringBuilder("=== RDAP (HTTPS) ===\n")
+                sb.append("Handle: ").append(obj.optString("handle", target)).append("\n")
+                sb.append("Name: ").append(obj.optString("ldhName", obj.optString("name", target))).append("\n")
+                obj.optJSONArray("status")?.let { st ->
+                    val statuses = (0 until st.length()).map { st.optString(it) }
+                    if (statuses.isNotEmpty()) sb.append("Status: ").append(statuses.joinToString(", ")).append("\n")
+                }
+                obj.optJSONArray("events")?.let { ev ->
+                    for (i in 0 until ev.length()) {
+                        val e = ev.optJSONObject(i) ?: continue
+                        sb.append(e.optString("eventAction")).append(": ").append(e.optString("eventDate")).append("\n")
+                    }
+                }
+                obj.optJSONArray("nameservers")?.let { ns ->
+                    val list = (0 until ns.length()).mapNotNull { ns.optJSONObject(it)?.optString("ldhName") }
+                    if (list.isNotEmpty()) sb.append("Nameservers: ").append(list.joinToString(", ")).append("\n")
+                }
+                sb.toString()
+            }
+        }.getOrElse { "Erro na consulta Whois/RDAP: ${it.message}" }
     }
 
     private fun queryWhoisServer(server: String, query: String): String {
         Socket().use { socket ->
-            socket.connect(InetSocketAddress(server, 43), 4000)
-            socket.soTimeout = 4000
+            socket.connect(InetSocketAddress(server, 43), 3500)
+            socket.soTimeout = 3500
             socket.getOutputStream().write("$query\r\n".toByteArray(Charsets.UTF_8))
             socket.getOutputStream().flush()
             return socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
@@ -258,14 +318,38 @@ object ToolsEngine {
     suspend fun lookupIpGeo(ipOrHost: String): IpGeoInfo? = withContext(Dispatchers.IO) {
         val clean = ipOrHost.trim()
         if (clean.isBlank()) return@withContext null
+        val resolvedIp = runCatching { InetAddress.getByName(clean).hostAddress ?: clean }.getOrDefault(clean)
+
+        // Primary HTTPS: ipwho.is (fast, free, HTTPS, no key)
         runCatching {
-            val req = Request.Builder().url("http://ip-api.com/json/$clean").build()
+            val req = Request.Builder().url("https://ipwho.is/$resolvedIp").header("User-Agent", "TraceX-Android").build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                if (!obj.optBoolean("success", false)) return@runCatching null
+                val conn = obj.optJSONObject("connection")
+                IpGeoInfo(
+                    query = obj.optString("ip", resolvedIp),
+                    country = obj.optString("country", "N/A"),
+                    region = obj.optString("region", "N/A"),
+                    city = obj.optString("city", "N/A"),
+                    isp = conn?.optString("isp", "N/A")?.ifBlank { "N/A" } ?: "N/A",
+                    asn = conn?.optInt("asn")?.takeIf { it > 0 }?.let { "AS$it" } ?: "N/A",
+                    lat = obj.optDouble("latitude").takeIf { !it.isNaN() },
+                    lon = obj.optDouble("longitude").takeIf { !it.isNaN() }
+                )
+            }
+        }.getOrNull()?.let { return@withContext it }
+
+        // Fallback: ip-api.com
+        runCatching {
+            val req = Request.Builder().url("http://ip-api.com/json/$resolvedIp").build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val obj = JSONObject(resp.body?.string().orEmpty())
                 if (obj.optString("status") != "success") return@runCatching null
                 IpGeoInfo(
-                    query = obj.optString("query", clean),
+                    query = obj.optString("query", resolvedIp),
                     country = obj.optString("country", "N/A"),
                     region = obj.optString("regionName", "N/A"),
                     city = obj.optString("city", "N/A"),

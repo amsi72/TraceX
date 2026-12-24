@@ -88,7 +88,7 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Lookup", "Audit", "DMARC", "Propag.", "Whois", "Changer").forEach { m ->
+                listOf("Lookup", "Audit", "DMARC", "Propag.", "Reput.", "Whois", "Changer").forEach { m ->
                     FilterChip(
                         selected = mode == m,
                         colors = traceXFilterChipColors(),
@@ -200,6 +200,7 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                                 "Audit" -> DnsToolsEngine.dnsAudit(domain).lines()
                                 "DMARC" -> DnsToolsEngine.dmarcLookup(domain)
                                 "Propag." -> DnsToolsEngine.propagationCheck(domain, recordType).map { "${it.first}: ${it.second}" }
+                                "Reput." -> DnsToolsEngine.reputationCheck(domain)
                                 "Whois" -> ToolsEngine.whoisQuery(domain).lines()
                                 else -> DnsToolsEngine.dohLookup(domain, recordType)
                             }
@@ -288,18 +289,34 @@ fun WebCrawlerScreen(onBack: () -> Unit) {
 @Composable
 fun Iperf3Screen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var host by remember { mutableStateOf("192.168.1.1") }
+    var host by remember { mutableStateOf("iperf.he.net") }
     var port by remember { mutableStateOf("5201") }
     var proto by remember { mutableStateOf("TCP") }
     var job by remember { mutableStateOf<Job?>(null) }
     val lines = remember { mutableStateListOf<String>() }
+    val mbpsSamples = remember { mutableStateListOf<Double>() }
+    val mbpsRegex = remember { Regex("""([0-9.,]+)\s+Mbps""") }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_iperf3), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("HE.net" to "iperf.he.net", "Online.net" to "ping.online.net", "Bouygues" to "bouygues.iperf.fr").forEach { (lbl, srv) ->
+                    FilterChip(
+                        selected = host == srv,
+                        onClick = { host = srv; port = "5201" },
+                        label = { Text(lbl) },
+                        colors = traceXFilterChipColors()
+                    )
+                }
+            }
             OutlinedTextField(
                 value = host,
                 onValueChange = { host = it },
                 label = { Text(stringResource(R.string.iperf_server)) },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -307,6 +324,7 @@ fun Iperf3Screen(onBack: () -> Unit) {
                 value = port,
                 onValueChange = { port = it },
                 label = { Text(stringResource(R.string.iperf_port)) },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -326,13 +344,19 @@ fun Iperf3Screen(onBack: () -> Unit) {
                         job?.cancel()
                     } else {
                         lines.clear()
+                        mbpsSamples.clear()
                         job = scope.launch {
                             Iperf3Engine.runThroughputTest(
                                 host = host,
                                 port = port.toIntOrNull() ?: 5201,
                                 durationSec = 5,
                                 udp = proto == "UDP"
-                            ).collect { lines.add(it) }
+                            ).collect { line ->
+                                lines.add(line)
+                                mbpsRegex.find(line)?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()?.let { v ->
+                                    mbpsSamples.add(v)
+                                }
+                            }
                         }
                     }
                 },
@@ -342,6 +366,14 @@ fun Iperf3Screen(onBack: () -> Unit) {
                 Text(
                     if (job?.isActive == true) stringResource(R.string.stop)
                     else stringResource(R.string.iperf_start, proto)
+                )
+            }
+            if (mbpsSamples.isNotEmpty()) {
+                com.tracex.app.ui.components.PingLineChart(
+                    samples = mbpsSamples.toList(),
+                    averageLine = mbpsSamples.average(),
+                    unitLabel = "Mbps",
+                    height = 120.dp
                 )
             }
             TerminalOutputBox(lines = lines, modifier = Modifier.weight(1f))

@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
@@ -79,6 +80,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -174,6 +176,8 @@ fun HomeScreen(
     var ddUpdatedAt by remember { mutableStateOf("--:--") }
     var selectedService by remember { mutableStateOf<DowndetectorService?>(null) }
     var showMultiSimDialog by remember { mutableStateOf(false) }
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -231,11 +235,14 @@ fun HomeScreen(
         }
     }
 
-    // Load Downdetector when region changes
+    // Load & auto-refresh Downdetector every 90s when region changes
     LaunchedEffect(ddRegion) {
-        val (list, ts) = DowndetectorEngine.fetchLiveServices(ddRegion)
-        ddServices = list
-        ddUpdatedAt = ts
+        while (true) {
+            val (list, ts) = DowndetectorEngine.fetchLiveServices(ddRegion)
+            ddServices = list
+            ddUpdatedAt = ts
+            delay(90_000L)
+        }
     }
 
     pendingRelease?.let { rel ->
@@ -389,6 +396,59 @@ fun HomeScreen(
         )
     }
 
+    if (showSearchDialog) {
+        val allTools = drawerSections.flatMap { it.second }
+        val filtered = allTools.filter { item ->
+            val t = context.getString(item.titleRes)
+            val s = context.getString(item.subtitleRes)
+            searchQuery.isBlank() || t.contains(searchQuery, ignoreCase = true) || s.contains(searchQuery, ignoreCase = true)
+        }
+        AlertDialog(
+            onDismissRequest = { showSearchDialog = false; searchQuery = "" },
+            title = { Text(stringResource(R.string.home_search_tools), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(stringResource(R.string.home_search_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(filtered.size) { idx ->
+                            val item = filtered[idx]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        showSearchDialog = false
+                                        searchQuery = ""
+                                        navigateFromDrawer(item.route)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Column {
+                                    Text(stringResource(item.titleRes), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(stringResource(item.subtitleRes), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearchDialog = false; searchQuery = "" }) {
+                    Text(stringResource(R.string.close))
+                }
+            }
+        )
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -534,6 +594,9 @@ fun HomeScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showSearchDialog = true }) {
+                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.home_search_tools))
+                        }
                         IconButton(onClick = {
                             scope.launch {
                                 details = netEngine.collectDetails(includeExternalIp = true)

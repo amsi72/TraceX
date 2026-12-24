@@ -82,13 +82,12 @@ jobs:
           body: |
             TraceX ${{ github.ref_name }}
 
-            - Nova interface clean com menu hambúrguer agrupado sem funções repetidas.
-            - Novo ícone realista adaptativo TraceX.
-            - Tela inicial enxuta: Wi-Fi, Redes Móveis Dual-SIM, Latência ao vivo e Downdetector 4x2 com rolagem vertical (Brasil + Global).
-            - LAN Scanner com exibição obrigatória de endereço MAC em todos os dispositivos e aba Sub-rede CIDR.
-            - Teste Web (Pedido/Resposta/Processamento) e Transmissão de Vídeo 720p/1080p.
-            - Consumo por aplicativo com filtro de período (24h, 5d, 7d, 30d), ordenação e ícones reais.
-            - Atualizações futuras diretamente pelo aplicativo sem desinstalar e sem sair para o navegador.
+            - Transmissão de Vídeo real em HD (TextureView + MediaPlayer) com métricas reais de tempo de início, buffering, resolução e taxa de bits, além de prévia WebView no Teste Web.
+            - Velocímetro redesenhado sem sobreposição numérica, arco luminoso animado, ping/jitter aquecidos com perda de pacotes, upload estabilizado (sem queda para 0 Mbps) e abas Teste, Histórico e Estatísticas por hora.
+            - Analisador Wi-Fi com ponteiro analógico ultra-suave (física de mola e amostragem RSSI em tempo real), canais animados de 14 blocos expansíveis com APs ocupantes e modais de Filtro e Ordenação.
+            - Correções nas ferramentas de diagnóstico: Whois com fallback HTTPS RDAP, IP Geo em HTTPS, Web Crawler com cabeçalho móvel e links relativos, Reputação DNSBL/SPF/DMARC, Scanner de Portas com preenchimento automático do gateway, Traceroute com resumo e iPerf3 com servidores públicos prontos.
+            - Busca rápida integrada na tela inicial e atualização automática do Downdetector.
+            - Atualização direta pelo próprio aplicativo sem desinstalar e sem abrir o navegador.
             - 100% gratuito, sem anúncios e sem telemetria.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -11,7 +11,6 @@ import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,12 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +37,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Switch
@@ -81,6 +83,7 @@ import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusRed
 import com.tracex.app.ui.theme.traceXFilterChipColors
 import com.tracex.app.ui.theme.traceXOutlinedButtonColors
+import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.Job
@@ -99,9 +102,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
         runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60) }.getOrNull()
     }
     DisposableEffect(Unit) {
-        onDispose {
-            runCatching { toneGenerator?.release() }
-        }
+        onDispose { runCatching { toneGenerator?.release() } }
     }
 
     val monitorActive by WifiMonitorService.isRunningFlow.collectAsState()
@@ -116,14 +117,25 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
     )
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedBand by remember { mutableStateOf("5 GHz") }
-    var scanBandFilter by remember { mutableStateOf("ALL") }
-    var sortMode by remember { mutableStateOf("SIGNAL") }
+
+    // Filter & Sort dialogs state (from Batch 7 prints)
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var showSortDialog by remember { mutableStateOf(false) }
+    var ssidQuery by remember { mutableStateOf("") }
+    var filter24 by remember { mutableStateOf(true) }
+    var filter5 by remember { mutableStateOf(true) }
+    var filter6 by remember { mutableStateOf(true) }
+    var minSignalDbm by remember { mutableIntStateOf(-100) } // -100, -85, -75, -65, -55
+    var sortMode by remember { mutableStateOf("SIGNAL") } // NONE, SIGNAL, NAME, OPEN, CHANNEL
+
     var scanThrottled by remember { mutableStateOf(false) }
     var autoScan by remember { mutableStateOf(true) }
     var selectedApDetail by remember { mutableStateOf<WifiAccessPoint?>(null) }
+    var expandedChannel by remember { mutableStateOf<Int?>(null) }
 
     var aps by remember { mutableStateOf<List<WifiAccessPoint>>(emptyList()) }
     var details by remember { mutableStateOf<FullNetworkDetails?>(null) }
+    var liveRssi by remember { mutableIntStateOf(-100) }
     var extIp by remember { mutableStateOf("N/A") }
     val temporalSeries = remember { mutableStateMapOf<String, List<Int>>() }
     var elapsedSec by remember { mutableIntStateOf(0) }
@@ -140,19 +152,18 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
         aps = list
         val d = netEngine.collectDetails(includeExternalIp = false)
         details = d
+        if (d.wifiRssi in -115..-15) liveRssi = d.wifiRssi
         list.take(5).forEach { ap ->
             val key = "${ap.ssid} [${ap.bssid.takeLast(5)}]"
             val cur = temporalSeries[key].orEmpty()
-            temporalSeries[key] = (cur + ap.rssi).takeLast(30)
+            val eff = if (ap.isConnected && liveRssi in -115..-15) liveRssi else ap.rssi
+            temporalSeries[key] = (cur + eff).takeLast(30)
         }
-        if (beepEnabled && d.wifiRssi > -85) {
-            runCatching {
-                toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
-            }
+        if (beepEnabled && liveRssi > -85) {
+            runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 75) }
         }
     }
 
-    // Listen for system Wi-Fi scan broadcasts
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -163,9 +174,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
         runCatching {
             ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
     LaunchedEffect(Unit) {
@@ -173,16 +182,113 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
         extIp = netEngine.fetchExternalIp(false)
     }
 
-    // Live polling of RSSI/cached scan results every 3s; hardware startScan only every 30s if autoScan enabled
+    // Fast 450ms RSSI sampling for ultra-smooth analog needle & live animated channel scores
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(450L)
+            val r = wifiEngine.getLiveRssi()
+            if (r in -115..-15) {
+                liveRssi = r
+            }
+        }
+    }
+
+    // Periodic full scan/cache refresh every 2.5s
     LaunchedEffect(autoScan) {
         var tick = 0
         while (isActive) {
-            delay(3000L)
-            elapsedSec += 3
+            delay(2500L)
+            elapsedSec += 2
             tick++
-            val shouldHardwareScan = autoScan && (tick % 10 == 0)
+            val shouldHardwareScan = autoScan && (tick % 12 == 0)
             collectSnapshot(triggerHardwareScan = shouldHardwareScan)
         }
+    }
+
+    if (showFilterDialog) {
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false },
+            title = { Text(stringResource(R.string.wifi_filter_dialog_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = ssidQuery,
+                        onValueChange = { ssidQuery = it },
+                        label = { Text("SSID") },
+                        singleLine = true,
+                        colors = traceXOutlinedTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(stringResource(R.string.wifi_freq_label), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = filter24, onClick = { filter24 = !filter24 }, label = { Text("2.4 GHz") }, colors = traceXFilterChipColors())
+                        FilterChip(selected = filter5, onClick = { filter5 = !filter5 }, label = { Text("5 GHz") }, colors = traceXFilterChipColors())
+                        FilterChip(selected = filter6, onClick = { filter6 = !filter6 }, label = { Text("6 GHz") }, colors = traceXFilterChipColors())
+                    }
+                    Text(stringResource(R.string.wifi_min_signal_label), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(-100 to "All", -85 to "-85", -75 to "-75", -65 to "-65", -55 to "-55").forEach { (th, lbl) ->
+                            FilterChip(
+                                selected = minSignalDbm == th,
+                                onClick = { minSignalDbm = th },
+                                label = { Text(lbl, fontSize = 10.sp) },
+                                colors = traceXFilterChipColors(),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showFilterDialog = false }, colors = traceXPrimaryButtonColors()) {
+                    Text(stringResource(R.string.apply))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    ssidQuery = ""
+                    filter24 = true
+                    filter5 = true
+                    filter6 = true
+                    minSignalDbm = -100
+                    showFilterDialog = false
+                }) { Text(stringResource(R.string.reset)) }
+            }
+        )
+    }
+
+    if (showSortDialog) {
+        val options = listOf(
+            "NONE" to stringResource(R.string.wifi_sort_none),
+            "SIGNAL" to stringResource(R.string.wifi_sort_signal),
+            "NAME" to stringResource(R.string.wifi_sort_name),
+            "OPEN" to stringResource(R.string.wifi_sort_open),
+            "CHANNEL" to stringResource(R.string.wifi_sort_channel)
+        )
+        AlertDialog(
+            onDismissRequest = { showSortDialog = false },
+            title = { Text(stringResource(R.string.wifi_sort_dialog_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    options.forEach { (key, lbl) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { sortMode = key; showSortDialog = false }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = sortMode == key, onClick = { sortMode = key; showSortDialog = false })
+                            Spacer(Modifier.width(6.dp))
+                            Text(lbl, fontSize = 14.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSortDialog = false }) { Text(stringResource(R.string.close)) }
+            }
+        )
     }
 
     selectedApDetail?.let { ap ->
@@ -208,9 +314,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selectedApDetail = null }) {
-                    Text(stringResource(R.string.close))
-                }
+                TextButton(onClick = { selectedApDetail = null }) { Text(stringResource(R.string.close)) }
             }
         )
     }
@@ -221,6 +325,14 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 title = stringResource(R.string.tool_wifi_analyzer),
                 onBack = onBack,
                 actions = {
+                    if (selectedTab == 0) {
+                        IconButton(onClick = { showFilterDialog = true }) {
+                            Icon(Icons.Default.FilterList, contentDescription = null)
+                        }
+                        IconButton(onClick = { showSortDialog = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
+                        }
+                    }
                     IconButton(onClick = { scope.launch { collectSnapshot(triggerHardwareScan = true) } }) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh))
                     }
@@ -245,10 +357,18 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     val count5 = aps.count { it.band == "5 GHz" }
                     val count6 = aps.count { it.band == "6 GHz" }
                     val visibleAps = aps
-                        .filter { scanBandFilter == "ALL" || it.band == scanBandFilter }
+                        .filter { ap ->
+                            val bandOk = (ap.band == "2.4 GHz" && filter24) ||
+                                (ap.band == "5 GHz" && filter5) ||
+                                (ap.band == "6 GHz" && filter6)
+                            val ssidOk = ssidQuery.isBlank() || ap.ssid.contains(ssidQuery, ignoreCase = true) || ap.bssid.contains(ssidQuery, ignoreCase = true)
+                            bandOk && ssidOk && ap.rssi >= minSignalDbm
+                        }
                         .let { list ->
                             when (sortMode) {
+                                "NONE" -> list
                                 "NAME" -> list.sortedBy { it.ssid.lowercase() }
+                                "OPEN" -> list.sortedByDescending { it.isConnected || it.security.equals("Open", true) }
                                 "CHANNEL" -> list.sortedBy { it.channel }
                                 else -> list.sortedByDescending { it.rssi }
                             }
@@ -283,18 +403,12 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                         colors = traceXSwitchColors(),
                                         onCheckedChange = { enabled ->
                                             val intent = Intent(context, WifiMonitorService::class.java)
-                                            if (enabled) {
-                                                ContextCompat.startForegroundService(context, intent)
-                                            } else {
-                                                context.startService(intent.setAction(WifiMonitorService.ACTION_STOP))
-                                            }
+                                            if (enabled) ContextCompat.startForegroundService(context, intent)
+                                            else context.startService(intent.setAction(WifiMonitorService.ACTION_STOP))
                                         }
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(
                                         selected = autoScan,
                                         onClick = { autoScan = !autoScan },
@@ -304,9 +418,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     OutlinedButton(
                                         onClick = {
                                             runCatching {
-                                                context.startActivity(
-                                                    Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                )
+                                                context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                             }
                                         },
                                         colors = traceXOutlinedButtonColors(),
@@ -327,33 +439,6 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     color = StatusAmber,
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
-                            }
-                        }
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf("ALL" to stringResource(R.string.wifi_filter_all), "2.4 GHz" to "2.4 GHz", "5 GHz" to "5 GHz", "6 GHz" to "6 GHz").forEach { (key, label) ->
-                                    FilterChip(
-                                        selected = scanBandFilter == key,
-                                        colors = traceXFilterChipColors(),
-                                        onClick = { scanBandFilter = key },
-                                        label = { Text(label, fontSize = 12.sp) }
-                                    )
-                                }
-                                listOf(
-                                    "SIGNAL" to stringResource(R.string.wifi_sort_signal),
-                                    "NAME" to stringResource(R.string.wifi_sort_name),
-                                    "CHANNEL" to stringResource(R.string.wifi_sort_channel)
-                                ).forEach { (key, label) ->
-                                    FilterChip(
-                                        selected = sortMode == key,
-                                        colors = traceXFilterChipColors(),
-                                        onClick = { sortMode = key },
-                                        label = { Text(label, fontSize = 12.sp) }
-                                    )
-                                }
                             }
                         }
                         itemsIndexed(visibleAps) { idx, ap ->
@@ -385,7 +470,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     ) {
                         item {
                             SignalNeedleGauge(
-                                dbm = d?.wifiRssi ?: -100,
+                                dbm = liveRssi,
                                 subtitle = chLabel,
                                 rightTitle = "channel"
                             )
@@ -408,11 +493,11 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 DetailRow(stringResource(R.string.wifi_vendor), d?.wifiVendor ?: "N/A")
                                 DetailRow(
                                     stringResource(R.string.wifi_distance_fspl),
-                                    "%.2f m".format(wifiEngine.estimateDistanceFspl(d?.wifiRssi ?: -60, d?.wifiFreqMhz ?: 5200))
+                                    "%.2f m".format(wifiEngine.estimateDistanceFspl(liveRssi, d?.wifiFreqMhz ?: 5200))
                                 )
                                 DetailRow(stringResource(R.string.wifi_speed_down_up), "${d?.wifiLinkDownMbps ?: 0} / ${d?.wifiLinkUpMbps ?: 0} Mbps")
                                 DetailRow(stringResource(R.string.wifi_max_speed), "${d?.wifiMaxDownMbps ?: 0} / ${d?.wifiMaxUpMbps ?: 0} Mbps")
-                                DetailRow(stringResource(R.string.net_signal), "${d?.wifiRssi ?: -127} dBm")
+                                DetailRow(stringResource(R.string.net_signal), "$liveRssi dBm")
                                 DetailRow(stringResource(R.string.wifi_standard), connectedAp?.standard ?: d?.wifiStandard ?: "N/A")
                                 connectedAp?.let { ap ->
                                     DetailRow("Security", ap.security)
@@ -433,7 +518,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     }
                 }
                 2 -> {
-                    val ratings = wifiEngine.evaluateChannels(aps, selectedBand)
+                    val ratings = wifiEngine.evaluateChannels(aps, selectedBand, details?.wifiChannel ?: 0, liveRssi)
                     val best = ratings.sortedByDescending { it.score }.take(4).joinToString(" • ") { "Ch ${it.channel}" }
                     val curRating = ratings.firstOrNull { it.channel == details?.wifiChannel }
                     LazyColumn(
@@ -441,7 +526,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item {
-                            BandSelectorRow(selectedBand) { selectedBand = it }
+                            BandSelectorRow(selectedBand) { selectedBand = it; expandedChannel = null }
                             Spacer(Modifier.height(6.dp))
                             SectionCard(stringResource(R.string.wifi_best_channels, selectedBand)) {
                                 Text(best.ifBlank { "--" }, fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 15.sp)
@@ -449,34 +534,58 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     Spacer(Modifier.height(4.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("${stringResource(R.string.wifi_channel_num, cr.channel)}:", fontSize = 12.sp)
-                                        SegmentedRatingBlocks(score = cr.score, maxScore = 12)
+                                        SegmentedRatingBlocks(score = cr.score, maxScore = 14, modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                         itemsIndexed(ratings) { _, r ->
-                            Row(
+                            val isExp = expandedChannel == r.channel
+                            val channelAps = aps.filter { it.band == selectedBand && (it.channel == r.channel || it.centerChannel == r.channel) }
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .border(1.dp, if (isExp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                    .clickable { expandedChannel = if (isExp) null else r.channel }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = stringResource(R.string.wifi_channel_num, r.channel),
-                                    modifier = Modifier.width(78.dp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                SegmentedRatingBlocks(score = r.score, maxScore = 12, modifier = Modifier.weight(1f))
-                                Text(
-                                    text = "${r.apCount} AP",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.wifi_channel_num, r.channel),
+                                        modifier = Modifier.width(72.dp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    SegmentedRatingBlocks(score = r.score, maxScore = 14, modifier = Modifier.weight(1f))
+                                    Text(
+                                        text = "${r.apCount} AP",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isExp) {
+                                    if (channelAps.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.wifi_channel_clear),
+                                            fontSize = 11.sp,
+                                            color = StatusGreen
+                                        )
+                                    } else {
+                                        channelAps.forEach { ap ->
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("${ap.ssid} (${ap.widthMhz} MHz)", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                Text("${ap.rssi} dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -490,7 +599,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 "${details?.wifiSsid ?: "--"} • Ch ${details?.wifiChannel ?: 0}"
                             )
                             Spacer(Modifier.height(6.dp))
-                            ChannelRadarChart(aps = aps, band = selectedBand, height = 250.dp)
+                            ChannelRadarChart(aps = aps, band = selectedBand, height = 260.dp)
                         }
                     }
                 }
@@ -499,10 +608,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                         SectionCard(stringResource(R.string.wifi_temporal_title)) {
                             temporalSeries.entries.take(5).forEachIndexed { idx, (label, vals) ->
                                 val col = listOf(StatusGreen, MaterialTheme.colorScheme.primary, StatusAmber, StatusRed, MaterialTheme.colorScheme.secondary)[idx % 5]
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("${idx + 1}. $label", fontSize = 12.sp, color = col, fontWeight = FontWeight.SemiBold)
                                     Text("${vals.lastOrNull() ?: -100} dBm", fontSize = 12.sp, color = col, fontWeight = FontWeight.Bold)
                                 }
@@ -520,7 +626,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                 }
                 else -> {
                     val isTesting = stabilityJob?.isActive == true
-                    val isConnected = (details?.wifiRssi ?: -127) > -115
+                    val isConnected = liveRssi > -115
                     Column(
                         modifier = Modifier.fillMaxSize().padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -536,7 +642,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             }
                         }
                         SignalNeedleGauge(
-                            dbm = details?.wifiRssi ?: -100,
+                            dbm = liveRssi,
                             subtitle = if (isConnected) stringResource(R.string.connected) else stringResource(R.string.disconnected),
                             rightTitle = "WLAN Status"
                         )
@@ -545,7 +651,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             DetailRow(stringResource(R.string.net_channel_freq), "Ch ${details?.wifiChannel ?: 0} (${details?.wifiFreqMhz ?: 0} MHz)")
                             Spacer(Modifier.height(6.dp))
                             QualityGradientBar(
-                                fraction = stability?.qualityFraction ?: (((details?.wifiRssi ?: -95) + 100) / 70f).coerceIn(0.05f, 0.95f),
+                                fraction = stability?.qualityFraction ?: ((liveRssi + 100) / 70f).coerceIn(0.05f, 0.95f),
                                 weakLabel = stringResource(R.string.wifi_quality_weak),
                                 goodLabel = stringResource(R.string.wifi_quality_good),
                                 greatLabel = stringResource(R.string.wifi_quality_great)
@@ -569,7 +675,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                                 gatewayIp = details?.wifiInterface?.gateway ?: "192.168.1.1",
                                                 dhcpIp = details?.dhcpServer ?: "192.168.1.1"
                                             )
-                                            delay(2000L)
+                                            delay(1500L)
                                         }
                                     }
                                 }

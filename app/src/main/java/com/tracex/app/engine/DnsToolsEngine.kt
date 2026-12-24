@@ -35,6 +35,7 @@ object DnsToolsEngine {
                 val req = Request.Builder()
                     .url(url)
                     .header("Accept", "application/dns-json")
+                    .header("User-Agent", "TraceX-Android")
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching fallbackSystemDns(clean)
@@ -58,14 +59,18 @@ object DnsToolsEngine {
 
     suspend fun dnsAudit(domain: String): String = withContext(Dispatchers.IO) {
         val sb = StringBuilder()
-        val types = listOf("A", "AAAA", "CNAME", "NS", "MX", "TXT", "SOA")
+        val types = listOf("A", "AAAA", "CNAME", "NS", "MX", "TXT", "SOA", "CAA")
         var hasSpf = false
         var hasNs = false
         var hasSoa = false
-        types.forEach { type ->
-            val res = dohLookup(domain, type)
+        var hasCaa = false
+        val results = coroutineScope {
+            types.map { type -> async { type to dohLookup(domain, type) } }.awaitAll()
+        }
+        results.forEach { (type, res) ->
             if (type == "NS" && res.none { it.startsWith("No ") }) hasNs = true
             if (type == "SOA" && res.none { it.startsWith("No ") }) hasSoa = true
+            if (type == "CAA" && res.none { it.startsWith("No ") }) hasCaa = true
             if (type == "TXT" && res.any { it.contains("v=spf1", ignoreCase = true) }) hasSpf = true
             sb.append("[$type]\n")
             res.forEach { sb.append("  • $it\n") }
@@ -75,6 +80,7 @@ object DnsToolsEngine {
         sb.append("\n[AUDIT SUMMARY]\n")
         sb.append("  • NS: ${if (hasNs) "OK" else "MISSING"}\n")
         sb.append("  • SOA: ${if (hasSoa) "OK" else "MISSING"}\n")
+        sb.append("  • CAA: ${if (hasCaa) "OK" else "NOT FOUND"}\n")
         sb.append("  • SPF: ${if (hasSpf) "OK" else "NOT FOUND"}\n")
         sb.append("  • DMARC: ${if (hasDmarc) "OK" else "NOT FOUND"}\n")
         sb.toString()
@@ -96,6 +102,39 @@ object DnsToolsEngine {
         )
     }
 
+    suspend fun reputationCheck(domain: String): List<String> = withContext(Dispatchers.IO) {
+        val clean = domain.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
+        if (clean.isBlank()) return@withContext listOf("Domínio inválido.")
+        val ip = runCatching { InetAddress.getByName(clean).hostAddress }.getOrNull()
+        val out = mutableListOf("Target: $clean", "Resolved IP: ${ip ?: "N/A"}")
+        if (ip != null && ip.count { it == '.' } == 3) {
+            val reversed = ip.split(".").reversed().joinToString(".")
+            val rbls = listOf(
+                "Spamhaus ZEN" to "zen.spamhaus.org",
+                "Barracuda" to "b.barracudacentral.org",
+                "SpamCop" to "bl.spamcop.net",
+                "SORBS" to "dnsbl.sorbs.net"
+            )
+            val checks = coroutineScope {
+                rbls.map { (name, zone) ->
+                    async {
+                        val listed = runCatching {
+                            val ans = dohLookup("$reversed.$zone", "A")
+                            ans.any { it.contains("127.0.0.") }
+                        }.getOrDefault(false)
+                        "$name: ${if (listed) "LISTED (Alert)" else "CLEAN (OK)"}"
+                    }
+                }.awaitAll()
+            }
+            out.addAll(checks)
+        }
+        val dmarcOk = dmarcLookup(clean).any { it.contains("Valid DMARC1") }
+        val spfOk = dohLookup(clean, "TXT").any { it.contains("v=spf1", ignoreCase = true) }
+        out.add("SPF Policy: ${if (spfOk) "Present" else "Not found"}")
+        out.add("DMARC Policy: ${if (dmarcOk) "Valid" else "Not found"}")
+        out
+    }
+
     suspend fun propagationCheck(domain: String, type: String = "A"): List<Pair<String, String>> =
         withContext(Dispatchers.IO) {
             val resolvers = listOf(
@@ -104,9 +143,13 @@ object DnsToolsEngine {
                 "Quad9 (9.9.9.9)" to "https://dns.quad9.net:5053/dns-query",
                 "Alibaba (223.5.5.5)" to "https://dns.alidns.com/resolve"
             )
-            resolvers.map { (name, url) ->
-                val ans = dohLookup(domain, type, url).joinToString(" | ")
-                name to ans
+            coroutineScope {
+                resolvers.map { (name, url) ->
+                    async {
+                        val ans = dohLookup(domain, type, url).joinToString(" | ")
+                        name to ans
+                    }
+                }.awaitAll()
             }
         }
 

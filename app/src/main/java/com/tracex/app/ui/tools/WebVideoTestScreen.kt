@@ -1,5 +1,16 @@
 package com.tracex.app.ui.tools
 
+import android.annotation.SuppressLint
+import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.TrafficStats
+import android.os.Process
+import android.os.SystemClock
+import android.view.Surface
+import android.view.TextureView
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,19 +33,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,8 +71,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.tracex.app.R
-import com.tracex.app.engine.VideoStreamProgress
 import com.tracex.app.engine.WebTestResult
 import com.tracex.app.engine.WebVideoTestEngine
 import com.tracex.app.ui.components.TraceXTopBar
@@ -65,27 +84,181 @@ import com.tracex.app.ui.theme.StatusRed
 import com.tracex.app.ui.theme.traceXFilterChipColors
 import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private val videoSampleStreams = listOf(
+    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+)
+
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebVideoTestScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) } // 0 = Video, 1 = Web
 
-    // Video state
-    var videoProgress by remember {
-        mutableStateOf(
-            VideoStreamProgress(0L, 0L, "720p", 0.0, 0f, List(16) { 0.05f }, false)
-        )
-    }
-    var videoJob by remember { mutableStateOf<Job?>(null) }
+    // Real MediaPlayer + TextureView state
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var videoSurface by remember { mutableStateOf<Surface?>(null) }
+    var isVideoTesting by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(false) }
+    var isMuted by remember { mutableStateOf(true) }
+    var streamIndex by remember { mutableIntStateOf(0) }
+
+    var startupPlayMs by remember { mutableLongStateOf(0L) }
+    var totalBufferMs by remember { mutableLongStateOf(0L) }
+    var bufferStartAt by remember { mutableLongStateOf(0L) }
+    var resolutionLabel by remember { mutableStateOf("720p") }
+    var currentBitrateMbps by remember { mutableStateOf(0.0) }
+    var playbackFraction by remember { mutableFloatStateOf(0f) }
+    var videoError by remember { mutableStateOf<String?>(null) }
+    val spikeHistory = remember { mutableStateListOf<Float>().apply { repeat(20) { add(0.06f) } } }
 
     // Web state
     var webUrl by remember { mutableStateOf("") }
     var webRunning by remember { mutableStateOf(false) }
     var lastWeb by remember { mutableStateOf<WebTestResult?>(null) }
+    var loadedPreviewUrl by remember { mutableStateOf<String?>(null) }
     val webHistory = remember { mutableStateListOf<WebTestResult>() }
+
+    fun releasePlayer() {
+        runCatching { mediaPlayer?.stop() }
+        runCatching { mediaPlayer?.reset() }
+        runCatching { mediaPlayer?.release() }
+        mediaPlayer = null
+        isVideoTesting = false
+        isBuffering = false
+    }
+
+    fun startRealVideoTest(mirrorIdx: Int = 0) {
+        releasePlayer()
+        val surf = videoSurface
+        if (surf == null) {
+            videoError = "Superfície de vídeo inicializando... toque novamente."
+            return
+        }
+        videoError = null
+        isVideoTesting = true
+        isBuffering = true
+        startupPlayMs = 0L
+        totalBufferMs = 0L
+        bufferStartAt = 0L
+        playbackFraction = 0f
+        currentBitrateMbps = 0.0
+        spikeHistory.clear()
+        repeat(20) { spikeHistory.add(0.06f) }
+
+        val tPrepareStart = SystemClock.elapsedRealtime()
+        val url = videoSampleStreams[mirrorIdx % videoSampleStreams.size]
+
+        runCatching {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build()
+                )
+                setSurface(surf)
+                setDataSource(url)
+                setOnPreparedListener { player ->
+                    startupPlayMs = (SystemClock.elapsedRealtime() - tPrepareStart).coerceAtLeast(1L)
+                    val h = player.videoHeight
+                    resolutionLabel = when {
+                        h >= 1080 -> "1080p"
+                        h >= 720 -> "720p"
+                        h >= 480 -> "480p"
+                        h > 0 -> "${h}p"
+                        else -> "720p"
+                    }
+                    val vol = if (isMuted) 0f else 1f
+                    player.setVolume(vol, vol)
+                    isBuffering = false
+                    player.start()
+                }
+                setOnInfoListener { _, what, _ ->
+                    when (what) {
+                        MediaPlayer.MEDIA_INFO_BUFFERING_START -> {
+                            isBuffering = true
+                            bufferStartAt = SystemClock.elapsedRealtime()
+                            true
+                        }
+                        MediaPlayer.MEDIA_INFO_BUFFERING_END -> {
+                            isBuffering = false
+                            if (bufferStartAt > 0L) {
+                                totalBufferMs += (SystemClock.elapsedRealtime() - bufferStartAt).coerceAtLeast(0L)
+                                bufferStartAt = 0L
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                setOnCompletionListener {
+                    playbackFraction = 1f
+                    isVideoTesting = false
+                    isBuffering = false
+                }
+                setOnErrorListener { _, what, extra ->
+                    if (mirrorIdx + 1 < videoSampleStreams.size) {
+                        streamIndex = mirrorIdx + 1
+                        startRealVideoTest(mirrorIdx + 1)
+                    } else {
+                        videoError = "Erro ao reproduzir stream ($what/$extra)"
+                        releasePlayer()
+                    }
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+        }.onFailure { err ->
+            videoError = err.localizedMessage ?: "Falha ao iniciar vídeo"
+            releasePlayer()
+        }
+    }
+
+    // Live bitrate & playback progress sampler while MediaPlayer is active
+    LaunchedEffect(isVideoTesting) {
+        if (!isVideoTesting) return@LaunchedEffect
+        val uid = Process.myUid()
+        var prevRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+        var prevTime = SystemClock.elapsedRealtime()
+        while (isActive && isVideoTesting) {
+            delay(350L)
+            val nowRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+            val nowTime = SystemClock.elapsedRealtime()
+            val dtSec = ((nowTime - prevTime) / 1000.0).coerceAtLeast(0.1)
+            val deltaBytes = (nowRx - prevRx).coerceAtLeast(0L)
+            val instMbps = (deltaBytes * 8.0) / (dtSec * 1_000_000.0)
+            if (instMbps > 0.05) {
+                currentBitrateMbps = if (currentBitrateMbps == 0.0) instMbps else (currentBitrateMbps * 0.55 + instMbps * 0.45)
+            }
+            val spike = if (isBuffering) 0.92f else (instMbps.toFloat() / 25f).coerceIn(0.08f, 0.85f)
+            if (spikeHistory.size >= 20) spikeHistory.removeAt(0)
+            spikeHistory.add(spike)
+
+            runCatching {
+                val mp = mediaPlayer
+                if (mp != null && mp.duration > 0) {
+                    playbackFraction = (mp.currentPosition.toFloat() / mp.duration.toFloat()).coerceIn(0f, 1f)
+                }
+            }
+            prevRx = nowRx
+            prevTime = nowTime
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            releasePlayer()
+            runCatching { videoSurface?.release() }
+            videoSurface = null
+        }
+    }
 
     Scaffold(
         topBar = { TraceXTopBar(title = stringResource(R.string.tool_web_video), onBack = onBack) }
@@ -97,7 +270,6 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Segmented tabs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -113,7 +285,10 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .clickable { tab = idx }
+                            .clickable {
+                                if (tab == 0 && idx != 0) releasePlayer()
+                                tab = idx
+                            }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -128,7 +303,6 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
             }
 
             if (tab == 0) {
-                val running = videoJob?.isActive == true
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -136,26 +310,26 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MetricTile(
-                                value = if (videoProgress.startupPlayTimeMs > 0) "${videoProgress.startupPlayTimeMs} ms" else "--",
+                                value = if (startupPlayMs > 0L) "$startupPlayMs ms" else "--",
                                 label = stringResource(R.string.wv_play_time),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
                             )
                             MetricTile(
-                                value = if (videoProgress.isFinished || running) "${videoProgress.totalBufferTimeMs} ms" else "--",
+                                value = if (startupPlayMs > 0L || isVideoTesting) "$totalBufferMs ms" else "--",
                                 label = stringResource(R.string.wv_buffer_time),
-                                color = if (videoProgress.totalBufferTimeMs == 0L) StatusGreen else StatusAmber,
+                                color = if (totalBufferMs == 0L) StatusGreen else StatusAmber,
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
                     item {
-                        // Video Diagnostic Monitor Frame
+                        // REAL VIDEO PLAYER SURFACE (TextureView + MediaPlayer, clips cleanly to rounded corners!)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp)
+                                .aspectRatio(16f / 9f)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
                                     Brush.linearGradient(
@@ -163,47 +337,102 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                                     )
                                 )
                                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-                                .padding(14.dp)
                         ) {
-                            Text(
-                                text = videoProgress.resolutionLabel,
-                                color = Color.Black,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .background(Color.White, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            AndroidView(
+                                factory = { ctx ->
+                                    TextureView(ctx).apply {
+                                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                                videoSurface = Surface(st)
+                                            }
+                                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                                releasePlayer()
+                                                videoSurface?.release()
+                                                videoSurface = null
+                                                return true
+                                            }
+                                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                                    .align(Alignment.Center),
-                                contentAlignment = Alignment.Center
+
+                            // Top-right Resolution Badge + Audio toggle
+                            Row(
+                                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (running) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
+                                IconButton(
+                                    onClick = {
+                                        isMuted = !isMuted
+                                        val vol = if (isMuted) 0f else 1f
+                                        runCatching { mediaPlayer?.setVolume(vol, vol) }
+                                    },
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = resolutionLabel,
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .background(Color.White, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
-                            Column(modifier = Modifier.align(Alignment.BottomStart)) {
+
+                            if (!isVideoTesting) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(58.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .clickable { startRealVideoTest(streamIndex) }
+                                        .align(Alignment.Center),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                                }
+                            } else if (isBuffering) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.align(Alignment.Center).size(42.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
                                 Text(
                                     text = stringResource(R.string.wv_stream_label),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
+                                    fontSize = 12.sp
                                 )
                                 Text(
-                                    text = if (videoProgress.currentBitrateMbps > 0.0) {
-                                        "%.1f Mbps • %s".format(videoProgress.currentBitrateMbps, videoProgress.resolutionLabel)
+                                    text = if (currentBitrateMbps > 0.0) {
+                                        "%.1f Mbps • %s".format(currentBitrateMbps, resolutionLabel)
                                     } else {
                                         stringResource(R.string.wv_ready)
                                     },
-                                    color = Color.White.copy(alpha = 0.8f),
+                                    color = Color.White.copy(alpha = 0.85f),
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -217,30 +446,41 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(72.dp)
+                                    .height(74.dp)
                                     .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
                                     .padding(6.dp)
                             ) {
-                                val pts = videoProgress.spikeHistory
+                                val pts = spikeHistory.toList()
                                 if (pts.size >= 2) {
                                     val path = Path()
+                                    val fill = Path()
                                     val step = size.width / (pts.size - 1)
                                     pts.forEachIndexed { i, v ->
                                         val x = i * step
                                         val y = size.height * (1f - v.coerceIn(0.05f, 0.95f))
-                                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                        if (i == 0) {
+                                            path.moveTo(x, y)
+                                            fill.moveTo(x, size.height)
+                                            fill.lineTo(x, y)
+                                        } else {
+                                            path.lineTo(x, y)
+                                            fill.lineTo(x, y)
+                                        }
                                     }
+                                    fill.lineTo(size.width, size.height)
+                                    fill.close()
+                                    drawPath(fill, brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)))
                                     drawPath(path, color = lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
                                 }
                             }
-                            if (running || videoProgress.progressFraction > 0f) {
+                            if (isVideoTesting || playbackFraction > 0f) {
                                 Spacer(Modifier.height(6.dp))
                                 LinearProgressIndicator(
-                                    progress = { videoProgress.progressFraction.coerceIn(0f, 1f) },
+                                    progress = { playbackFraction.coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
                                 )
                             }
-                            videoProgress.error?.let { err ->
+                            videoError?.let { err ->
                                 Text(err, color = StatusRed, fontSize = 12.sp)
                             }
                         }
@@ -249,20 +489,12 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                     item {
                         Button(
                             onClick = {
-                                if (running) {
-                                    videoJob?.cancel()
-                                } else {
-                                    videoJob = scope.launch {
-                                        WebVideoTestEngine.runVideoStreamTestFlow().collect { p ->
-                                            videoProgress = p
-                                        }
-                                    }
-                                }
+                                if (isVideoTesting) releasePlayer() else startRealVideoTest(streamIndex)
                             },
                             colors = traceXPrimaryButtonColors(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (running) stringResource(R.string.stop) else stringResource(R.string.wv_start_test))
+                            Text(if (isVideoTesting) stringResource(R.string.stop) else stringResource(R.string.wv_start_test))
                         }
                     }
                 }
@@ -325,6 +557,35 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                         }
                     }
 
+                    if (!loadedPreviewUrl.isNullOrBlank()) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        WebView(ctx).apply {
+                                            settings.javaScriptEnabled = true
+                                            settings.domStorageEnabled = true
+                                            settings.loadWithOverviewMode = true
+                                            settings.useWideViewPort = true
+                                            webViewClient = WebViewClient()
+                                        }
+                                    },
+                                    update = { wv ->
+                                        val target = loadedPreviewUrl!!
+                                        if (wv.url != target) wv.loadUrl(target)
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+
                     lastWeb?.error?.let { err ->
                         item { Text(err, color = StatusRed, fontSize = 12.sp) }
                     }
@@ -337,7 +598,10 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                                     scope.launch {
                                         val res = WebVideoTestEngine.runWebTest(webUrl)
                                         lastWeb = res
-                                        if (res.error == null) webHistory.add(0, res)
+                                        if (res.error == null) {
+                                            webHistory.add(0, res)
+                                            loadedPreviewUrl = if (res.url.startsWith("http")) res.url else "https://${res.url}"
+                                        }
                                         webRunning = false
                                     }
                                 }

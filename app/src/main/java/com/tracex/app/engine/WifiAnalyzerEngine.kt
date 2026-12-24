@@ -175,7 +175,13 @@ class WifiAnalyzerEngine(private val context: Context) {
         return 10.0.pow(exp).coerceIn(0.2, 150.0)
     }
 
-    fun evaluateChannels(aps: List<WifiAccessPoint>, band: String): List<ChannelRating> {
+    @SuppressLint("MissingPermission")
+    fun getLiveRssi(): Int {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        return runCatching { @Suppress("DEPRECATION") wm.connectionInfo?.rssi ?: -127 }.getOrDefault(-127)
+    }
+
+    fun evaluateChannels(aps: List<WifiAccessPoint>, band: String, connectedChannel: Int = 0, liveRssi: Int = -127): List<ChannelRating> {
         val candidates = when (band) {
             "5 GHz" -> listOf(36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 149, 153, 157, 161, 165)
             "6 GHz" -> listOf(1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57, 61)
@@ -186,15 +192,24 @@ class WifiAnalyzerEngine(private val context: Context) {
             var penalty = 0.0
             var count = 0
             bandAps.forEach { ap ->
-                val dist = abs(ap.channel - ch)
-                val overlapRange = if (band == "2.4 GHz") 2 else 0
-                if (dist <= overlapRange) {
-                    count++
-                    val strengthWeight = ((ap.rssi + 100).coerceIn(10, 80)) / 25.0
-                    penalty += if (dist == 0) strengthWeight else strengthWeight * 0.5
+                val effRssi = if (ap.isConnected && liveRssi in -115..-15) liveRssi else ap.rssi
+                val centerCh = ap.centerChannel.takeIf { it > 0 } ?: ap.channel
+                val halfWidthCh = when {
+                    band == "2.4 GHz" -> if (ap.widthMhz >= 40) 4 else 2
+                    ap.widthMhz >= 160 -> 14
+                    ap.widthMhz >= 80 -> 6
+                    ap.widthMhz >= 40 -> 2
+                    else -> 0
+                }
+                val dist = abs(centerCh - ch)
+                if (dist <= halfWidthCh) {
+                    if (ap.channel == ch || dist <= 2) count++
+                    val strengthWeight = ((effRssi + 100).coerceIn(8, 82)) / 24.0
+                    val factor = if (dist == 0) 1.0 else (1.0 - (dist.toDouble() / (halfWidthCh + 1.5))).coerceIn(0.25, 0.85)
+                    penalty += strengthWeight * factor
                 }
             }
-            val score = (12 - penalty.toInt()).coerceIn(1, 12)
+            val score = (14 - penalty.toInt()).coerceIn(1, 14)
             ChannelRating(channel = ch, band = band, score = score, apCount = count)
         }
     }

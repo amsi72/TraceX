@@ -191,13 +191,73 @@ fun ChannelRadarChart(
                 (color.green * 255).toInt(),
                 (color.blue * 255).toInt()
             )
-            val label = "${ap.ssid.take(12)}, ${ap.rssi}"
+            val distStr = "~%.0fm".format(ap.distanceMeters)
+            val label = "${ap.ssid.take(11)}, ${ap.rssi} ($distStr)"
             drawContext.canvas.nativeCanvas.drawText(
                 label,
-                centerX.coerceIn(leftPad + 36.dp.toPx(), leftPad + w - 36.dp.toPx()),
+                centerX.coerceIn(leftPad + 42.dp.toPx(), leftPad + w - 42.dp.toPx()),
                 (peakY - 4.dp.toPx()).coerceAtLeast(11.dp.toPx()),
                 peakPaint
             )
+        }
+    }
+}
+
+@Composable
+fun HourlyBarChart(
+    hourValues: Map<Int, Double>,
+    barColor: Color,
+    unitLabel: String = "Mbps",
+    modifier: Modifier = Modifier,
+    height: Dp = 160.dp
+) {
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+    val textColor = android.graphics.Color.argb(
+        200,
+        (MaterialTheme.colorScheme.onSurfaceVariant.red * 255).toInt(),
+        (MaterialTheme.colorScheme.onSurfaceVariant.green * 255).toInt(),
+        (MaterialTheme.colorScheme.onSurfaceVariant.blue * 255).toInt()
+    )
+
+    Canvas(modifier = modifier.fillMaxWidth().height(height)) {
+        val leftPad = 42.dp.toPx()
+        val bottomPad = 20.dp.toPx()
+        val topPad = 10.dp.toPx()
+        val w = size.width - leftPad - 6.dp.toPx()
+        val h = size.height - bottomPad - topPad
+        val maxVal = (hourValues.values.maxOrNull() ?: 60.0).coerceAtLeast(10.0) * 1.15
+
+        val labelPaint = android.graphics.Paint().apply {
+            color = textColor
+            textSize = 9.5.sp.toPx()
+            isAntiAlias = true
+        }
+
+        for (i in 0..4) {
+            val y = topPad + h * (i / 4f)
+            drawLine(gridColor, Offset(leftPad, y), Offset(leftPad + w, y), strokeWidth = 1f)
+            val v = (maxVal * (1.0 - i / 4.0)).toInt()
+            drawContext.canvas.nativeCanvas.drawText("$v", 4.dp.toPx(), y + 3.dp.toPx(), labelPaint)
+        }
+        drawLine(gridColor, Offset(leftPad, topPad + h), Offset(leftPad + w, topPad + h), strokeWidth = 1.5f)
+
+        val slotW = w / 24f
+        for (hr in 0..23) {
+            val v = hourValues[hr] ?: 0.0
+            if (v > 0.0) {
+                val barH = ((v / maxVal).toFloat().coerceIn(0.03f, 1f)) * h
+                val x = leftPad + hr * slotW + slotW * 0.2f
+                drawRoundRect(
+                    color = barColor,
+                    topLeft = Offset(x, topPad + h - barH),
+                    size = androidx.compose.ui.geometry.Size(slotW * 0.6f, barH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                )
+            }
+            if (hr % 3 == 0) {
+                val x = leftPad + hr * slotW
+                drawContext.canvas.nativeCanvas.drawText("%02d".format(hr), x, size.height - 3.dp.toPx(), labelPaint)
+            }
         }
     }
 }

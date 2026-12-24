@@ -82,7 +82,7 @@
     <string name="about_auto_update">Verificación automática</string>
     <string name="about_check_update">Buscar actualización</string>
     <string name="about_changelog_title">Historial de Versiones</string>
-    <string name="about_changelog">v1.1\n- Nueva interfaz limpia con menú hamburguesa sin funciones repetidas\n- Nuevo icono realista adaptativo TraceX\n- Pantalla inicial optimizada (Wi-Fi, Redes Móviles Dual-SIM, Latencia y Downdetector 4x2 Brasil + Global)\n- Escáner LAN con visualización obligatoria de MAC (resolución multiprotocolo) y pestaña CIDR\n- Pruebas Web y de Transmisión de Video 720p/1080p\n- Consumo por aplicación con filtros (24h/5d/7d/30d), ordenación e iconos reales\n- Actualización directa en la app sin desinstalar y sin salir al navegador\n\nv1.0\n- Versión inicial completa de la suite TraceX</string>
+    <string name="about_changelog">v1.2\n- Reproductor real de video HD (MediaPlayer + TextureView) con medición real de Reproducción (ms), Búfer (ms), resolución y Mbps + vista previa WebView en Prueba Web\n- Nuevo Velocímetro luminoso animado sin superposición de números + corrección de Ping/Jitter y Upload + Estadísticas por hora\n- Aguja analógica Wi-Fi ultrasuave con física spring (450 ms), canales interactivos con 14 bloques animados y diálogos de Filtro y Ordenación\n- Correcciones en Whois (fallback HTTPS RDAP), IP Lookup (HTTPS ipwho.is), Web Crawler, DNS Reputation, Escáner de Puertos e iPerf3 (servidores públicos + gráfico)\n- Búsqueda rápida de herramientas (🔍) en la barra superior y actualizaciones directas en la app\n\nv1.1\n- Nueva interfaz limpia con menú hamburguesa, icono realista adaptativo, Downdetector 4x2 Brasil + Global y MAC obligatorio en Escáner LAN</string>
     <string name="about_made_with">Hecho con ❤️ para la comunidad por</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">Todos los derechos reservados.</string>
@@ -375,4 +375,20 @@
     <string name="wv_tab_web">Prueba Web</string>
     <string name="wv_total_time">Tiempo total</string>
     <string name="wv_url_hint">URL (vacío = aleatorio)</string>
+    <string name="apply">Aplicar</string>
+    <string name="home_search_hint">Ej: ping, mac, dns, ssh, video...</string>
+    <string name="home_search_tools">Buscar herramientas</string>
+    <string name="port_none_found">No se encontraron puertos TCP abiertos en este objetivo.</string>
+    <string name="reset">Restablecer</string>
+    <string name="speed_done">FINALIZADO</string>
+    <string name="wifi_channel_clear">Canal libre de interferencia directa.</string>
+    <string name="wifi_filter_dialog_title">Filtro de Punto de Acceso</string>
+    <string name="wifi_freq_label">Frecuencia</string>
+    <string name="wifi_min_signal_label">Fuerza mínima de señal (dBm)</string>
+    <string name="wifi_sort_dialog_title">Seleccionar orden</string>
+    <string name="wifi_sort_none">Sin orden</string>
+    <string name="wifi_sort_open">Abiertas / conocidas</string>
+    <string name="port_range">Rango de puertos</string>
 </resources>
+
+

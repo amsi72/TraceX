@@ -55,13 +55,13 @@ import kotlinx.coroutines.withContext
 import java.net.InetAddress
 
 @Composable
-fun DiscoveryHubScreen(onBack: () -> Unit) {
+fun DiscoveryHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
     val context = LocalContext.current
     val upnpEngine = remember { UpnpEngine(context) }
     val bonjourEngine = remember { BonjourEngine(context) }
     val scope = rememberCoroutineScope()
 
-    var tab by remember { mutableIntStateOf(0) } // 0 = UPnP, 1 = Bonjour
+    var tab by remember { mutableIntStateOf(initialTab) } // 0 = UPnP, 1 = Bonjour
     var upnpDevices by remember { mutableStateOf<List<UpnpDevice>>(emptyList()) }
     var upnpLoading by remember { mutableStateOf(false) }
     var bonjourServices by remember { mutableStateOf<List<BonjourServiceItem>>(emptyList()) }
@@ -118,9 +118,9 @@ fun DiscoveryHubScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun IpToolsHubScreen(onBack: () -> Unit) {
+fun IpToolsHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) } // 0 = IP Lookup, 1 = MAC Lookup, 2 = Converter, 3 = CIDR
+    var tab by remember { mutableIntStateOf(initialTab) } // 0 = IP Lookup, 1 = MAC Lookup, 2 = Converter, 3 = CIDR
 
     var ipQuery by remember { mutableStateOf(TargetHostHolder.consume("8.8.8.8")) }
     var geoResult by remember { mutableStateOf<IpGeoInfo?>(null) }
