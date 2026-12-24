@@ -59,7 +59,27 @@ data class DeviceFullInfo(
 
 object DeviceInfoEngine {
 
-    fun collect(context: Context): DeviceFullInfo {
+    fun collect(context: Context): DeviceFullInfo = runCatching {
+        collectInternal(context)
+    }.getOrElse {
+        DeviceFullInfo(
+            modelDisplay = "${Build.MANUFACTURER} ${Build.MODEL}",
+            androidSummary = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            socSummary = Build.HARDWARE,
+            ramSummary = "N/A",
+            batterySummary = "N/A",
+            hardwareRows = listOf("Modelo" to "${Build.MANUFACTURER} ${Build.MODEL}", "Hardware" to Build.HARDWARE),
+            systemRows = listOf("Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"),
+            memoryStorageRows = emptyList(),
+            batteryRows = emptyList(),
+            displayRows = emptyList(),
+            connectivityRows = emptyList(),
+            sensorsCount = 0,
+            keySensors = emptyList()
+        )
+    }
+
+    private fun collectInternal(context: Context): DeviceFullInfo {
         val pm = context.packageManager
         val modelDisplay = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         val androidSummary = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
@@ -127,7 +147,8 @@ object DeviceInfoEngine {
         val batTech = batIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "N/A"
         val currentUa = runCatching { bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }.getOrNull()
         val currentMa = if (currentUa != null && currentUa != Int.MIN_VALUE) "${currentUa / 1000} mA" else "N/A"
-        val batterySummary = if (batPct >= 0) "$batPct% • %.1f°C • $batStatus".format(batTempC) else "N/A"
+        val tempStr = "%.1f".format(batTempC)
+        val batterySummary = if (batPct >= 0) "$batPct% • $tempStr°C • $batStatus" else "N/A"
 
         // Display
         val dm = context.resources.displayMetrics

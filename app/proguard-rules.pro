@@ -28,6 +28,8 @@
 
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
+-keep class moe.shizuku.** { *; }
+-dontwarn moe.shizuku.**
 -keep class com.tracex.app.shizuku.** { *; }
 -keepclassmembers class com.tracex.app.shizuku.ShizukuNeighborUserService {
     public <init>();
