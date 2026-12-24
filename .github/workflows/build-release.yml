@@ -82,8 +82,13 @@ jobs:
           body: |
             TraceX ${{ github.ref_name }}
 
-            - Atualizacao oficial do TraceX.
-            - 100% gratuito, sem anuncios e sem telemetria.
-            - Instalacao direta por cima da versao anterior mantendo todas as configuracoes.
+            - Nova interface clean com menu hambúrguer agrupado sem funções repetidas.
+            - Novo ícone realista adaptativo TraceX.
+            - Tela inicial enxuta: Wi-Fi, Redes Móveis Dual-SIM, Latência ao vivo e Downdetector 4x2 com rolagem vertical (Brasil + Global).
+            - LAN Scanner com exibição obrigatória de endereço MAC em todos os dispositivos e aba Sub-rede CIDR.
+            - Teste Web (Pedido/Resposta/Processamento) e Transmissão de Vídeo 720p/1080p.
+            - Consumo por aplicativo com filtro de período (24h, 5d, 7d, 30d), ordenação e ícones reais.
+            - Atualizações futuras diretamente pelo aplicativo sem desinstalar e sem sair para o navegador.
+            - 100% gratuito, sem anúncios e sem telemetria.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

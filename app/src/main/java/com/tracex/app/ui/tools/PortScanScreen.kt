@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.tracex.app.R
 import com.tracex.app.engine.PortScanResult
 import com.tracex.app.engine.ToolsEngine
+import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PortScanScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var host by remember { mutableStateOf("192.168.1.1") }
+    var host by remember { mutableStateOf(TargetHostHolder.consume("192.168.1.1")) }
     var startPort by remember { mutableStateOf("1") }
     var endPort by remember { mutableStateOf("1024") }
     var scanning by remember { mutableStateOf(false) }

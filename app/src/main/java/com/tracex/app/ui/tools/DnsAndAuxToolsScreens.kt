@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import com.tracex.app.engine.Iperf3Engine
 import com.tracex.app.engine.NetStatsEngine
 import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.engine.WebCrawlerEngine
+import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.TerminalOutputBox
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
@@ -60,7 +62,7 @@ import kotlinx.coroutines.launch
 fun DnsToolsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var domain by remember { mutableStateOf("cloudflare.com") }
+    var domain by remember { mutableStateOf(TargetHostHolder.consume("cloudflare.com")) }
     var mode by remember { mutableStateOf("Lookup") }
     var recordType by remember { mutableStateOf("A") }
     var output by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -86,7 +88,7 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Lookup", "Audit", "DMARC", "Propag.", "Changer").forEach { m ->
+                listOf("Lookup", "Audit", "DMARC", "Propag.", "Whois", "Changer").forEach { m ->
                     FilterChip(
                         selected = mode == m,
                         colors = traceXFilterChipColors(),
@@ -198,6 +200,7 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                                 "Audit" -> DnsToolsEngine.dnsAudit(domain).lines()
                                 "DMARC" -> DnsToolsEngine.dmarcLookup(domain)
                                 "Propag." -> DnsToolsEngine.propagationCheck(domain, recordType).map { "${it.first}: ${it.second}" }
+                                "Whois" -> ToolsEngine.whoisQuery(domain).lines()
                                 else -> DnsToolsEngine.dohLookup(domain, recordType)
                             }
                         }
@@ -352,11 +355,15 @@ fun NetStatsScreen(onBack: () -> Unit) {
     val engine = remember { NetStatsEngine(context) }
     var apps by remember { mutableStateOf<List<AppUsageEntry>>(emptyList()) }
     val hasPerm = engine.hasUsagePermission()
+    var selectedDays by remember { mutableStateOf(5) }
+    var sortCol by remember { mutableStateOf("RX") } // APP, RX, TX
     var total by remember { mutableStateOf(engine.getTotalTrafficBytes()) }
+    var rxKbps by remember { mutableStateOf(0.0) }
+    var txKbps by remember { mutableStateOf(0.0) }
     val liveKbps = remember { mutableStateListOf<Double>() }
 
-    LaunchedEffect(hasPerm) {
-        if (hasPerm) apps = engine.queryTopAppsLast24h()
+    LaunchedEffect(hasPerm, selectedDays) {
+        if (hasPerm) apps = engine.queryTopApps(days = selectedDays)
     }
 
     LaunchedEffect(Unit) {
@@ -365,10 +372,21 @@ fun NetStatsScreen(onBack: () -> Unit) {
             kotlinx.coroutines.delay(1500L)
             val now = engine.getTotalTrafficBytes()
             total = now
-            val deltaBytes = ((now.first - prev.first) + (now.second - prev.second)).coerceAtLeast(0L)
-            liveKbps.add((deltaBytes / 1024.0) / 1.5)
+            val dRx = (now.first - prev.first).coerceAtLeast(0L)
+            val dTx = (now.second - prev.second).coerceAtLeast(0L)
+            rxKbps = (dRx / 1024.0) / 1.5
+            txKbps = (dTx / 1024.0) / 1.5
+            liveKbps.add(rxKbps + txKbps)
             if (liveKbps.size > 30) liveKbps.removeAt(0)
             prev = now
+        }
+    }
+
+    val sortedApps = remember(apps, sortCol) {
+        when (sortCol) {
+            "APP" -> apps.sortedBy { it.appName.lowercase() }
+            "TX" -> apps.sortedByDescending { it.txBytes }
+            else -> apps.sortedByDescending { it.rxBytes }
         }
     }
 
@@ -384,6 +402,10 @@ fun NetStatsScreen(onBack: () -> Unit) {
                         unitLabel = "KB/s",
                         height = 130.dp
                     )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("↓ %.1f KB/s".format(rxKbps), color = com.tracex.app.ui.theme.StatusGreen)
+                        Text("↑ %.1f KB/s".format(txKbps), color = com.tracex.app.ui.theme.StatusOrange)
+                    }
                     DetailRow(stringResource(R.string.netstats_rx), "%.2f MB".format(total.first / 1_048_576.0))
                     DetailRow(stringResource(R.string.netstats_tx), "%.2f MB".format(total.second / 1_048_576.0))
                 }
@@ -401,12 +423,77 @@ fun NetStatsScreen(onBack: () -> Unit) {
                     ) { Text(stringResource(R.string.netstats_grant)) }
                 }
             } else {
-                items(apps) { app ->
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(1 to "24h", 5 to "5d", 7 to "7d", 30 to "30d").forEach { (d, lbl) ->
+                            FilterChip(
+                                selected = selectedDays == d,
+                                onClick = { selectedDays = d },
+                                label = { Text(lbl) },
+                                colors = traceXFilterChipColors()
+                            )
+                        }
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("APP" to stringResource(R.string.netstats_col_app), "RX" to stringResource(R.string.netstats_col_rx), "TX" to stringResource(R.string.netstats_col_tx)).forEach { (key, lbl) ->
+                            FilterChip(
+                                selected = sortCol == key,
+                                onClick = { sortCol = key },
+                                label = { Text(lbl) },
+                                colors = traceXFilterChipColors()
+                            )
+                        }
+                    }
+                }
+                items(sortedApps, key = { it.packageName }) { app ->
+                    val iconBmp = remember(app.packageName) {
+                        runCatching {
+                            val dr = context.packageManager.getApplicationIcon(app.packageName)
+                            val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                            val c = android.graphics.Canvas(bmp)
+                            dr.setBounds(0, 0, 64, 64)
+                            dr.draw(c)
+                            bmp
+                        }.getOrNull()
+                    }
                     SectionCard(app.appName) {
-                        DetailRow("RX / TX (24h)", "%.2f MB / %.2f MB".format(app.rxBytes / 1_048_576.0, app.txBytes / 1_048_576.0))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            if (iconBmp != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = iconBmp.asImageBitmap(),
+                                    contentDescription = app.appName,
+                                    modifier = Modifier.padding(2.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                DetailRow(stringResource(R.string.netstats_col_rx), formatBytesHuman(app.rxBytes))
+                                DetailRow(stringResource(R.string.netstats_col_tx), formatBytesHuman(app.txBytes))
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+private fun formatBytesHuman(bytes: Long): String {
+    return when {
+        bytes >= 1_073_741_824L -> "%.2f GB".format(bytes / 1_073_741_824.0)
+        bytes >= 1_048_576L -> "%.1f MB".format(bytes / 1_048_576.0)
+        bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
+        else -> "$bytes B"
     }
 }

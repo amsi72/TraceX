@@ -32,6 +32,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tracex.app.R
 import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.engine.TracerouteHop
+import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
@@ -50,7 +51,7 @@ import org.osmdroid.views.overlay.Polyline
 fun TracerouteScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var host by remember { mutableStateOf("cloudflare.com") }
+    var host by remember { mutableStateOf(TargetHostHolder.consume("cloudflare.com")) }
     val hops = remember { mutableStateListOf<TracerouteHop>() }
     var job by remember { mutableStateOf<Job?>(null) }
 

@@ -2,8 +2,6 @@ package com.tracex.app.ui.system
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
@@ -41,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.sp
 import com.tracex.app.BuildConfig
 import com.tracex.app.R
 import com.tracex.app.data.prefs.SettingsStore
+import com.tracex.app.engine.ReleaseInfo
 import com.tracex.app.engine.UpdateChecker
+import com.tracex.app.ui.components.InAppUpdateDialog
 import com.tracex.app.ui.components.TraceXCloseOnlyTopBar
 import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.launch
@@ -67,16 +69,23 @@ fun AboutScreen(
     val scope = rememberCoroutineScope()
     val autoUpdate by settings.autoUpdateEnabled.collectAsState(initial = true)
     var changelogExpanded by remember { mutableStateOf(false) }
+    var pendingRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
 
     val checkingText = stringResource(R.string.update_checking)
     val upToDateText = stringResource(R.string.update_up_to_date)
     val errorText = stringResource(R.string.update_error)
-    val installPermissionText = stringResource(R.string.update_install_permission)
 
     fun openUrl(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+
+    pendingRelease?.let { rel ->
+        InAppUpdateDialog(
+            release = rel,
+            onDismiss = { pendingRelease = null }
+        )
     }
 
     Scaffold(
@@ -92,11 +101,11 @@ fun AboutScreen(
         ) {
             Spacer(Modifier.height(8.dp))
             Image(
-                painter = painterResource(R.drawable.ic_about_logo),
+                painter = painterResource(R.drawable.ic_tracex_brand),
                 contentDescription = "TraceX",
-                modifier = Modifier.size(84.dp)
+                modifier = Modifier.size(88.dp).clip(RoundedCornerShape(22.dp))
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Text("TraceX", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
@@ -133,23 +142,8 @@ fun AboutScreen(
                 scope.launch {
                     val res = UpdateChecker.checkLatestRelease()
                     res.onSuccess { rel ->
-                        if (rel.isNewer && !rel.apkDownloadUrl.isNullOrBlank()) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-                                Toast.makeText(context, installPermissionText, Toast.LENGTH_LONG).show()
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                            Uri.parse("package:${context.packageName}")
-                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            } else {
-                                val dl = UpdateChecker.downloadAndInstallApk(context, rel.apkDownloadUrl)
-                                if (dl.isFailure) openUrl(rel.htmlUrl)
-                            }
-                        } else if (rel.isNewer) {
-                            openUrl(rel.htmlUrl)
+                        if (rel.isNewer) {
+                            pendingRelease = rel
                         } else {
                             Toast.makeText(context, upToDateText, Toast.LENGTH_SHORT).show()
                         }

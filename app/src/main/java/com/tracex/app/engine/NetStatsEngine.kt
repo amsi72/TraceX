@@ -43,12 +43,14 @@ class NetStatsEngine(private val context: Context) {
         return Pair(TrafficStats.getTotalRxBytes().coerceAtLeast(0L), TrafficStats.getTotalTxBytes().coerceAtLeast(0L))
     }
 
-    suspend fun queryTopAppsLast24h(): List<AppUsageEntry> = withContext(Dispatchers.IO) {
+    suspend fun queryTopAppsLast24h(): List<AppUsageEntry> = queryTopApps(days = 1)
+
+    suspend fun queryTopApps(days: Int = 5): List<AppUsageEntry> = withContext(Dispatchers.IO) {
         if (!hasUsagePermission()) return@withContext emptyList()
         val nsm = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager ?: return@withContext emptyList()
         val pm = context.packageManager
         val end = System.currentTimeMillis()
-        val start = end - 24L * 3600L * 1000L
+        val start = end - days.coerceIn(1, 30).toLong() * 24L * 3600L * 1000L
         val totals = HashMap<Int, Pair<Long, Long>>()
 
         val types = listOf(
@@ -69,12 +71,13 @@ class NetStatsEngine(private val context: Context) {
         }
 
         totals.entries.mapNotNull { (uid, pair) ->
+            if (pair.first + pair.second <= 0L) return@mapNotNull null
             val pkgs = pm.getPackagesForUid(uid) ?: return@mapNotNull null
             val pkg = pkgs.firstOrNull() ?: return@mapNotNull null
             val label = runCatching {
                 pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
             }.getOrDefault(pkg)
             AppUsageEntry(label, pkg, pair.first, pair.second)
-        }.sortedByDescending { it.rxBytes + it.txBytes }.take(25)
+        }.sortedByDescending { it.rxBytes + it.txBytes }.take(40)
     }
 }

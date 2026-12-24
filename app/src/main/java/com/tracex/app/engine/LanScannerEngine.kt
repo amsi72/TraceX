@@ -13,15 +13,22 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
+import java.util.Locale
 
 data class LanHostResult(
     val ip: String,
     val hostname: String,
     val mac: String,
+    val macSource: String = "",
     val vendor: String,
+    val latencyMs: Long = 0L,
     val isGateway: Boolean,
     val respondedPing: Boolean,
     val hasWeb: Boolean,
@@ -58,6 +65,9 @@ class LanScannerEngine(private val context: Context) {
         val sem = Semaphore(48)
         var scanned = 0
         val dao = runCatching { AppDatabase.getInstance(context).lanDeviceDao() }.getOrNull()
+        val localMac = resolveLocalDeviceMac(localIp)
+        val neighCache = mutableMapOf<String, String>()
+        neighCache.putAll(readSafeNeighborTable())
 
         emit(LanScanProgress(localIp.ifBlank { cidr }, targets.size, targets.size, emptyList(), false))
 
@@ -66,18 +76,41 @@ class LanScannerEngine(private val context: Context) {
                 chunk.map { ip ->
                     async(Dispatchers.IO) {
                         sem.withPermit {
-                            probeHost(ip, ip == gatewayIp, gatewayBssid)
+                            probeHost(
+                                ip = ip,
+                                isLocal = ip == localIp,
+                                localMac = localMac,
+                                isGateway = ip == gatewayIp,
+                                gatewayBssid = gatewayBssid,
+                                neighMap = neighCache
+                            )
                         }
                     }
                 }.awaitAll().filterNotNull()
             }
+
+            // Refresh neighbor table safely once newly pinged hosts appear
+            val updatedNeigh = readSafeNeighborTable()
+            if (updatedNeigh.isNotEmpty()) {
+                neighCache.putAll(updatedNeigh)
+            }
+
+            val enrichedHits = chunkHits.map { h ->
+                if (h.mac == "N/D" && neighCache.containsKey(h.ip)) {
+                    val m = neighCache[h.ip]!!
+                    h.copy(mac = m, macSource = "Neighbor Cache", vendor = OuiLookup.lookup(m))
+                } else {
+                    h
+                }
+            }
+
             scanned += chunk.size
-            found.addAll(chunkHits)
-            chunkHits.forEach { h ->
+            found.addAll(enrichedHits)
+            enrichedHits.forEach { h ->
                 runCatching {
                     dao?.upsert(
                         LanDeviceEntity(
-                            macOrIp = if (h.mac != "N/A") h.mac else h.ip,
+                            macOrIp = if (h.mac.contains(":")) h.mac else h.ip,
                             ip = h.ip,
                             hostname = h.hostname,
                             vendor = h.vendor,
@@ -99,48 +132,189 @@ class LanScannerEngine(private val context: Context) {
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun probeHost(ip: String, isGateway: Boolean, gatewayBssid: String): LanHostResult? {
-        val pingOk = runCatching {
-            val p = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", ip)
-                .redirectErrorStream(true)
-                .start()
-            p.inputStream.use { it.readBytes() }
-            p.waitFor() == 0
-        }.getOrDefault(false)
+    private fun probeHost(
+        ip: String,
+        isLocal: Boolean,
+        localMac: String?,
+        isGateway: Boolean,
+        gatewayBssid: String,
+        neighMap: Map<String, String>
+    ): LanHostResult? {
+        val t0 = System.nanoTime()
+        val pingOk = if (isLocal) {
+            true
+        } else {
+            runCatching {
+                val p = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", ip)
+                    .redirectErrorStream(true)
+                    .start()
+                p.inputStream.use { it.readBytes() }
+                p.waitFor() == 0
+            }.getOrDefault(false)
+        }
+        val latencyMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
 
         val openPorts = mutableListOf<Int>()
         for (port in probePorts) {
             val open = runCatching {
                 Socket().use { s ->
-                    s.connect(InetSocketAddress(ip, port), 160)
+                    s.connect(InetSocketAddress(ip, port), 150)
                     true
                 }
             }.getOrDefault(false)
             if (open) openPorts.add(port)
         }
 
-        if (!pingOk && openPorts.isEmpty() && !isGateway) return null
+        if (!pingOk && openPorts.isEmpty() && !isGateway && !isLocal) return null
 
-        val hostName = runCatching {
+        // Multi-protocol real MAC & hostname resolution (zero /proc/net/arp usage)
+        val nbResult = queryNetBiosNbstat(ip)
+        val dnsName = runCatching {
             val canonical = InetAddress.getByName(ip).canonicalHostName
             if (canonical != ip) canonical else ""
         }.getOrDefault("")
 
-        val mac = if (isGateway && gatewayBssid.contains(":")) gatewayBssid else "N/A"
-        val vendor = if (mac != "N/A") OuiLookup.lookup(mac) else "N/A"
+        val hostName = when {
+            !nbResult?.first.isNullOrBlank() -> nbResult!!.first
+            dnsName.isNotBlank() -> dnsName
+            isLocal -> android.os.Build.MODEL ?: "Este dispositivo"
+            isGateway -> "Gateway"
+            else -> ""
+        }
+
+        val normalizedBssid = gatewayBssid.trim().uppercase(Locale.US)
+        val (resolvedMac, macSource) = when {
+            isGateway && isValidMac(normalizedBssid) -> normalizedBssid to "Wi-Fi BSSID"
+            isLocal && !localMac.isNullOrBlank() -> localMac to "Interface Local"
+            !nbResult?.second.isNullOrBlank() -> nbResult!!.second to "NetBIOS NBSTAT"
+            neighMap.containsKey(ip) -> neighMap[ip]!! to "Neighbor Cache"
+            else -> "N/D" to "Android 11+ OS"
+        }
+
+        val vendor = if (isValidMac(resolvedMac)) OuiLookup.lookup(resolvedMac) else "N/D"
 
         return LanHostResult(
             ip = ip,
             hostname = hostName,
-            mac = mac,
+            mac = resolvedMac,
+            macSource = macSource,
             vendor = vendor,
+            latencyMs = latencyMs,
             isGateway = isGateway,
             respondedPing = pingOk,
             hasWeb = openPorts.contains(80) || openPorts.contains(443) || openPorts.contains(8080) || openPorts.contains(8443),
             hasBonjour = hostName.endsWith(".local", ignoreCase = true) || openPorts.contains(5353),
-            hasIpv6 = isGateway,
+            hasIpv6 = isGateway || isLocal,
             openPorts = openPorts
         )
+    }
+
+    /**
+     * Userspace NetBIOS Node Status (NBSTAT UDP/137) query — works on Android 10-15 without root
+     * and returns both the NetBIOS computer name and the exact 6-byte Unit ID (MAC address).
+     */
+    private fun queryNetBiosNbstat(ip: String): Pair<String, String>? {
+        return runCatching {
+            val request = byteArrayOf(
+                0x81.toByte(), 0x94.toByte(), 0x00, 0x00,
+                0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x20,
+                0x43, 0x4B,
+                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x00,
+                0x00, 0x21,
+                0x00, 0x01
+            )
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 240
+                val addr = InetAddress.getByName(ip)
+                socket.send(DatagramPacket(request, request.size, addr, 137))
+                val buf = ByteArray(512)
+                val resp = DatagramPacket(buf, buf.size)
+                socket.receive(resp)
+                val len = resp.length
+                if (len < 63) return@runCatching null
+                val numNames = buf[56].toInt() and 0xFF
+                var name = ""
+                if (numNames > 0 && 57 + 15 <= len) {
+                    name = String(buf, 57, 15, Charsets.US_ASCII).trim()
+                }
+                val macOffset = 57 + numNames * 18
+                val mac = if (macOffset + 6 <= len) {
+                    val m = (0 until 6).joinToString(":") { i ->
+                        "%02X".format(buf[macOffset + i].toInt() and 0xFF)
+                    }
+                    if (isValidMac(m)) m else ""
+                } else ""
+                if (name.isBlank() && mac.isBlank()) null else Pair(name, mac)
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Safely invokes `/system/bin/ip neigh show` (never reads `/proc/net/arp`).
+     * On ROMs where netlink RTM_GETNEIGH is permitted, returns discovered IP -> MAC pairs.
+     */
+    private fun readSafeNeighborTable(): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        runCatching {
+            val proc = ProcessBuilder("/system/bin/ip", "neigh", "show")
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().readText()
+            proc.waitFor()
+            val macRegex = Regex("""([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})""")
+            val ipRegex = Regex("""^(\d{1,3}(?:\.\d{1,3}){3})\s""")
+            out.lines().forEach { line ->
+                val ipMatch = ipRegex.find(line.trim()) ?: return@forEach
+                val macMatch = macRegex.find(line) ?: return@forEach
+                val mac = macMatch.groupValues[1].uppercase(Locale.US)
+                if (isValidMac(mac)) {
+                    map[ipMatch.groupValues[1]] = mac
+                }
+            }
+        }
+        return map
+    }
+
+    private fun resolveLocalDeviceMac(localIp: String): String? {
+        return runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            for (iface in ifaces) {
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses.toList()
+                val matchesIp = localIp.isBlank() || addrs.any { it.hostAddress == localIp }
+                if (!matchesIp && !iface.name.startsWith("wlan")) continue
+                val hw = iface.hardwareAddress
+                if (hw != null && hw.size == 6) {
+                    val m = hw.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
+                    if (isValidMac(m)) return@runCatching m
+                }
+                // Try EUI-64 extraction from link-local IPv6 (fe80::xxxx:xxff:fexx:xxxx)
+                for (a in addrs) {
+                    if (a is Inet6Address && a.isLinkLocalAddress) {
+                        val b = a.address
+                        if (b.size == 16 && (b[11].toInt() and 0xFF) == 0xFF && (b[12].toInt() and 0xFF) == 0xFE) {
+                            val macBytes = byteArrayOf(
+                                (b[8].toInt() xor 0x02).toByte(),
+                                b[9], b[10], b[13], b[14], b[15]
+                            )
+                            val m = macBytes.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
+                            if (isValidMac(m)) return@runCatching m
+                        }
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun isValidMac(mac: String): Boolean {
+        val u = mac.trim().uppercase(Locale.US)
+        if (!Regex("""^([0-9A-F]{2}:){5}[0-9A-F]{2}$""").matches(u)) return false
+        return u != "00:00:00:00:00:00" && u != "02:00:00:00:00:00" && u != "FF:FF:FF:FF:FF:FF"
     }
 
     private fun expandCidr(cidr: String): List<String> {

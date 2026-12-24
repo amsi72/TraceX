@@ -41,15 +41,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +63,9 @@ import com.tracex.app.engine.LanHostResult
 import com.tracex.app.engine.LanScanProgress
 import com.tracex.app.engine.LanScannerEngine
 import com.tracex.app.engine.NetworkInfoEngine
+import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.TraceXTopBar
+import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusOrange
 import com.tracex.app.ui.theme.StatusPurple
@@ -76,7 +81,8 @@ import java.util.Locale
 @Composable
 fun LanScanScreen(
     onBack: () -> Unit,
-    onNavigate: (String) -> Unit = {}
+    onNavigate: (String) -> Unit = {},
+    initialTab: Int = 0
 ) {
     val context = LocalContext.current
     val netEngine = remember { NetworkInfoEngine(context) }
@@ -84,6 +90,8 @@ fun LanScanScreen(
     val db = remember { AppDatabase.getInstance(context) }
     val scope = rememberCoroutineScope()
 
+    var activeTab by remember { mutableIntStateOf(initialTab) } // 0 = LAN, 1 = CIDR
+    var cidrInput by remember { mutableStateOf("192.168.1.0/24") }
     var progress by remember { mutableStateOf<LanScanProgress?>(null) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
     var query by remember { mutableStateOf("") }
@@ -91,19 +99,34 @@ fun LanScanScreen(
     var selectedHost by remember { mutableStateOf<LanHostResult?>(null) }
     val historyDevices by db.lanDeviceDao().observeAll().collectAsState(initial = emptyList())
 
-    fun startScan() {
+    fun startLanScan() {
         scanJob?.cancel()
         scanJob = scope.launch {
             val d = netEngine.collectDetails(false)
             val ip = d.wifiInterface.ipv4.takeIf { it != "N/A" } ?: "192.168.1.10"
             val gw = d.wifiInterface.gateway.takeIf { it != "N/A" } ?: ip.substringBeforeLast(".") + ".1"
+            cidrInput = "${ip.substringBeforeLast(".")}.0/24"
             lanEngine.scanSubnetFlow(ip, gw, d.wifiBssid).collect { p ->
                 progress = p
             }
         }
     }
 
-    LaunchedEffect(Unit) { startScan() }
+    fun startCidrScan() {
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            val d = netEngine.collectDetails(false)
+            val ip = d.wifiInterface.ipv4.takeIf { it != "N/A" } ?: ""
+            val gw = d.wifiInterface.gateway.takeIf { it != "N/A" } ?: ""
+            lanEngine.scanCidrFlow(cidrInput, ip, gw, d.wifiBssid).collect { p ->
+                progress = p
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (activeTab == 0) startLanScan()
+    }
 
     val isScanning = scanJob?.isActive == true
     val hosts = progress?.hosts.orEmpty().filter { h ->
@@ -140,6 +163,7 @@ fun LanScanScreen(
                 }
             },
             onNavigate = { route ->
+                TargetHostHolder.set(host.ip)
                 selectedHost = null
                 onNavigate(route)
             }
@@ -156,7 +180,10 @@ fun LanScanScreen(
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.nav_history))
                     }
                     if (!showHistory) {
-                        IconButton(onClick = { if (isScanning) scanJob?.cancel() else startScan() }) {
+                        IconButton(onClick = {
+                            if (isScanning) scanJob?.cancel()
+                            else if (activeTab == 0) startLanScan() else startCidrScan()
+                        }) {
                             Icon(if (isScanning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
                         }
                     } else if (historyDevices.isNotEmpty()) {
@@ -191,6 +218,55 @@ fun LanScanScreen(
                     LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(3.dp))
                 }
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Unified 2-tab pill strip: Rede Local | Sub-rede CIDR
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(stringResource(R.string.lan_tab_local), stringResource(R.string.lan_tab_cidr)).forEachIndexed { idx, lbl ->
+                            val sel = activeTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                    .clickable { activeTab = idx }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeTab == 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = cidrInput,
+                                onValueChange = { cidrInput = it },
+                                label = { Text(stringResource(R.string.cidr_hint)) },
+                                singleLine = true,
+                                colors = traceXOutlinedTextFieldColors(),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { if (isScanning) scanJob?.cancel() else startCidrScan() },
+                                colors = traceXPrimaryButtonColors()
+                            ) {
+                                Text(if (isScanning) stringResource(R.string.stop) else stringResource(R.string.start))
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -200,6 +276,7 @@ fun LanScanScreen(
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
+
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             text = stringResource(R.string.lan_current_ip, progress?.currentIp ?: "--", hosts.size),
@@ -212,6 +289,7 @@ fun LanScanScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(hosts, key = { it.ip }) { host ->
                             LanHostCard(host = host, onClick = { selectedHost = host })
@@ -228,74 +306,69 @@ fun SubnetScanScreen(
     onBack: () -> Unit,
     onNavigate: (String) -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val lanEngine = remember { LanScannerEngine(context) }
-    val db = remember { AppDatabase.getInstance(context) }
-    val scope = rememberCoroutineScope()
-    var cidr by remember { mutableStateOf("192.168.1.0/24") }
-    var progress by remember { mutableStateOf<LanScanProgress?>(null) }
-    var scanJob by remember { mutableStateOf<Job?>(null) }
-    var selectedHost by remember { mutableStateOf<LanHostResult?>(null) }
-    val isScanning = scanJob?.isActive == true
+    LanScanScreen(onBack = onBack, onNavigate = onNavigate, initialTab = 1)
+}
 
-    selectedHost?.let { host ->
-        LanHostDetailDialog(
-            host = host,
-            onDismiss = { selectedHost = null },
-            onOpenWeb = {
-                val scheme = if (host.openPorts.contains(443)) "https" else "http"
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$scheme://${host.ip}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            },
-            onSaveFavorite = {
-                scope.launch {
-                    db.favoriteHostDao().insert(FavoriteHostEntity(label = host.hostname.ifBlank { host.ip }, host = host.ip))
-                }
-            },
-            onNavigate = { route ->
-                selectedHost = null
-                onNavigate(route)
+@Composable
+private fun LanHostCard(host: LanHostResult, onClick: () -> Unit) {
+    val hasRealMac = host.mac.contains(":")
+    val macDisplay = if (hasRealMac) host.mac else stringResource(R.string.lan_mac_restricted)
+    val macColor = if (hasRealMac) StatusGreen else StatusAmber
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (host.hostname.isNotBlank()) {
+                Text(host.hostname, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
-        )
-    }
-
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_subnet_scan), onBack) }) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = cidr,
-                onValueChange = { cidr = it },
-                label = { Text("CIDR (ex: 192.168.1.0/24)") },
-                singleLine = true,
-                colors = traceXOutlinedTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                text = "${host.ip}  •  ${host.latencyMs} ms",
+                fontWeight = if (host.hostname.isBlank()) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary
             )
-            Button(
-                onClick = {
-                    if (isScanning) {
-                        scanJob?.cancel()
-                    } else {
-                        scanJob = scope.launch {
-                            lanEngine.scanCidrFlow(cidr = cidr).collect { progress = it }
-                        }
-                    }
-                },
-                colors = traceXPrimaryButtonColors(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isScanning) stringResource(R.string.stop) else stringResource(R.string.start))
+            // MAC ALWAYS DISPLAYED ON EVERY DEVICE
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "MAC: $macDisplay",
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = macColor
+                )
             }
-            if (isScanning && progress != null) {
-                val p = progress!!
-                val frac = ((p.totalCount - p.remainingCount).toFloat() / p.totalCount.coerceAtLeast(1)).coerceIn(0f, 1f)
-                LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(3.dp))
+            Text(
+                text = if (host.vendor != "N/D") host.vendor else host.macSource,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (host.isGateway) LanBadge("G", StatusOrange)
+                if (host.hasWeb) LanBadge("W", MaterialTheme.colorScheme.primary)
+                if (host.hasBonjour) LanBadge("B", Color(0xFF8D6E63))
+                if (host.hasIpv6) LanBadge("6", StatusPurple)
+                if (host.respondedPing) LanBadge("P", StatusGreen)
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                items(progress?.hosts.orEmpty(), key = { it.ip }) { host ->
-                    LanHostCard(host = host, onClick = { selectedHost = host })
-                }
+            if (host.openPorts.isNotEmpty()) {
+                Text(
+                    text = host.openPorts.take(3).joinToString(","),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -307,35 +380,44 @@ private fun LanHostDetailDialog(
     onSaveFavorite: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
+    val hasRealMac = host.mac.contains(":")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(host.hostname.ifBlank { host.ip }, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DetailRow("IP", host.ip)
-                DetailRow("MAC", host.mac)
+                DetailRow("MAC", if (hasRealMac) host.mac else stringResource(R.string.lan_mac_restricted))
+                DetailRow(stringResource(R.string.lan_mac_source), host.macSource)
                 DetailRow(stringResource(R.string.wifi_vendor), host.vendor)
-                if (host.openPorts.isNotEmpty()) {
-                    DetailRow("Ports", host.openPorts.joinToString(", "))
+                DetailRow(stringResource(R.string.label_latency), "${host.latencyMs} ms")
+                DetailRow(stringResource(R.string.lan_open_ports), host.openPorts.joinToString(", ").ifBlank { "N/A" })
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onNavigate("ping") },
+                        colors = traceXOutlinedButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.tool_ping), fontSize = 12.sp) }
+                    OutlinedButton(
+                        onClick = { onNavigate("port_scan") },
+                        colors = traceXOutlinedButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.tool_port_scanner), fontSize = 12.sp) }
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onNavigate("ping") }, colors = traceXOutlinedButtonColors(), modifier = Modifier.weight(1f)) {
-                        Text("Ping", fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = { onNavigate("port_scan") }, colors = traceXOutlinedButtonColors(), modifier = Modifier.weight(1f)) {
-                        Text("Ports", fontSize = 12.sp)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     if (host.hasWeb) {
-                        Button(onClick = onOpenWeb, colors = traceXPrimaryButtonColors(), modifier = Modifier.weight(1f)) {
-                            Text("Web", fontSize = 12.sp)
-                        }
+                        OutlinedButton(
+                            onClick = onOpenWeb,
+                            colors = traceXOutlinedButtonColors(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.lan_open_web), fontSize = 12.sp) }
                     }
-                    OutlinedButton(onClick = onSaveFavorite, colors = traceXOutlinedButtonColors(), modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.save), fontSize = 12.sp)
-                    }
+                    OutlinedButton(
+                        onClick = onSaveFavorite,
+                        colors = traceXOutlinedButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.fav_save), fontSize = 12.sp) }
                 }
             }
         },
@@ -346,56 +428,13 @@ private fun LanHostDetailDialog(
 }
 
 @Composable
-private fun LanHostCard(host: LanHostResult, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            if (host.hostname.isNotBlank()) {
-                Text(host.hostname, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-            Text(host.ip, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-            Text(host.vendor, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (host.openPorts.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.lan_ports, host.openPorts.joinToString(", ")),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(horizontalAlignment = Alignment.End) {
-                Text(host.mac, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (host.isGateway) BadgeTag("G", StatusOrange)
-                    if (host.hasWeb) BadgeTag("W", MaterialTheme.colorScheme.primary)
-                    if (host.hasBonjour) BadgeTag("B", Color(0xFF8D6E63))
-                    if (host.hasIpv6) BadgeTag("6", StatusPurple)
-                    if (host.respondedPing) BadgeTag("P", StatusGreen)
-                }
-            }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun BadgeTag(letter: String, bg: Color) {
+private fun LanBadge(letter: String, bg: Color) {
     Box(
         modifier = Modifier
-            .size(18.dp)
+            .size(20.dp)
             .background(bg, RoundedCornerShape(4.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Text(letter, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(letter, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
     }
 }

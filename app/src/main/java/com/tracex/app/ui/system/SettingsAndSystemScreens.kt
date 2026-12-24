@@ -18,9 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -303,7 +303,7 @@ fun ShortcutManagerScreen(
                         headerAction = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { onNavigate(item.toolId) }) {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
                                 IconButton(onClick = { scope.launch { dao.delete(item) } }) {
                                     Icon(Icons.Default.Delete, contentDescription = null)

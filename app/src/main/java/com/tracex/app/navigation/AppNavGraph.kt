@@ -7,8 +7,10 @@ import androidx.navigation.compose.rememberNavController
 import com.tracex.app.ui.dev.DevToolsScreen
 import com.tracex.app.ui.home.HomeScreen
 import com.tracex.app.ui.network.BonjourScanScreen
+import com.tracex.app.ui.network.DiscoveryHubScreen
 import com.tracex.app.ui.network.HostIpConverterScreen
 import com.tracex.app.ui.network.IpLookupScreen
+import com.tracex.app.ui.network.IpToolsHubScreen
 import com.tracex.app.ui.network.LanScanScreen
 import com.tracex.app.ui.network.MacLookupScreen
 import com.tracex.app.ui.network.NetworkDetailsScreen
@@ -21,6 +23,7 @@ import com.tracex.app.ui.system.AboutScreen
 import com.tracex.app.ui.system.DocumentationScreen
 import com.tracex.app.ui.system.FavoriteHostsScreen
 import com.tracex.app.ui.system.LicensesScreen
+import com.tracex.app.ui.system.PermissionsScreen
 import com.tracex.app.ui.system.PolicyWebViewScreen
 import com.tracex.app.ui.system.SettingsScreen
 import com.tracex.app.ui.system.ShortcutManagerScreen
@@ -36,6 +39,7 @@ import com.tracex.app.ui.tools.ToolsHubScreen
 import com.tracex.app.ui.tools.TracerouteScreen
 import com.tracex.app.ui.tools.VisualPingScreen
 import com.tracex.app.ui.tools.WebCrawlerScreen
+import com.tracex.app.ui.tools.WebVideoTestScreen
 import com.tracex.app.ui.tools.WhoisScreen
 
 @Composable
@@ -50,12 +54,14 @@ fun AppNavGraph(
         composable("home") {
             HomeScreen(onNavigate = { nav.navigate(it) }, onChangeLanguage = onChangeLanguage)
         }
+        composable("permissions") { PermissionsScreen(onBack = back) }
         composable("tools_hub") {
             ToolsHubScreen(onBack = back, onNavigate = { nav.navigate(it) })
         }
         composable("wifi_analyze") { WifiAnalyzeScreen(onBack = back) }
         composable("lan_scan") { LanScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
         composable("subnet_scan") { SubnetScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
+        composable("discovery_hub") { DiscoveryHubScreen(onBack = back) }
         composable("upnp_scan") { UpnpScanScreen(onBack = back) }
         composable("bonjour_scan") { BonjourScanScreen(onBack = back) }
         composable("network_details") {
@@ -64,6 +70,7 @@ fun AppNavGraph(
         composable("router/{gw}") { entry ->
             RouterConfigScreen(gatewayIp = entry.arguments?.getString("gw") ?: "192.168.1.1", onBack = back)
         }
+        composable("ip_tools_hub") { IpToolsHubScreen(onBack = back) }
         composable("ip_lookup") { IpLookupScreen(onBack = back) }
         composable("mac_lookup") { MacLookupScreen(onBack = back) }
         composable("host_converter") { HostIpConverterScreen(onBack = back) }
@@ -73,6 +80,7 @@ fun AppNavGraph(
         composable("port_scan") { PortScanScreen(onBack = back) }
         composable("speed_test") { SpeedTestScreen(onBack = back, initialShowHistory = false) }
         composable("speed_test_history") { SpeedTestScreen(onBack = back, initialShowHistory = true) }
+        composable("web_video_test") { WebVideoTestScreen(onBack = back) }
         composable("dns_tools") { DnsToolsScreen(onBack = back) }
         composable("whois") { WhoisScreen(onBack = back) }
         composable("ip_calc") { IpCalcScreen(onBack = back) }
