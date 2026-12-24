@@ -95,10 +95,12 @@ fun TracerouteScreen(onBack: () -> Unit) {
             if (geoHops.isNotEmpty()) {
                 SectionCard(stringResource(R.string.traceroute_map)) {
                     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+                    var lastCenteredCount by remember { mutableStateOf(0) }
                     androidx.compose.runtime.DisposableEffect(mapViewRef) {
                         mapViewRef?.onResume()
                         onDispose {
                             mapViewRef?.onPause()
+                            mapViewRef?.onDetach()
                         }
                     }
                     AndroidView(
@@ -136,7 +138,10 @@ fun TracerouteScreen(onBack: () -> Unit) {
                                 }
                                 map.overlays.add(marker)
                             }
-                            points.lastOrNull()?.let { map.controller.setCenter(it) }
+                            if (points.size != lastCenteredCount) {
+                                lastCenteredCount = points.size
+                                points.lastOrNull()?.let { map.controller.setCenter(it) }
+                            }
                             map.invalidate()
                         }
                     )
@@ -144,13 +149,13 @@ fun TracerouteScreen(onBack: () -> Unit) {
             }
 
             if (hops.isNotEmpty()) {
-                val totalMs = hops.mapNotNull { it.rttMs }.sum()
+                val finalRtt = hops.lastOrNull { it.rttMs != null }?.rttMs ?: 0.0
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Hops: ${hops.size}", color = MaterialTheme.colorScheme.primary)
-                    Text("Total: %.2f ms".format(totalMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("RTT Final: %.2f ms".format(finalRtt), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

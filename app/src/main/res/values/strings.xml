@@ -82,7 +82,7 @@
     <string name="about_auto_update">Verificação automática</string>
     <string name="about_check_update">Verificar atualização</string>
     <string name="about_changelog_title">Histórico de Versões</string>
-    <string name="about_changelog">v1.2\n- Player real de vídeo HD (MediaPlayer + TextureView) na Transmissão de Vídeo com medição real de Reprodução (ms), Buffer (ms), resolução e taxa Mbps + pré-visualização WebView no Teste Web\n- Novo Velocímetro luminoso animado sem sobreposição nos números + correção definitiva de Ping/Jitter e Upload no Teste de Velocidade + Estatísticas por hora\n- Ponteiro analógico Wi-Fi ultra-suave com física spring (450 ms), canais interativos com 14 blocos animados por interferência real e modais de Filtro e Ordenação\n- Correções em Whois (fallback HTTPS RDAP), IP Lookup (ipwho.is HTTPS), Web Crawler, DNS Reputation, Port Scanner (auto-gateway) e iPerf3 (servidores públicos + gráfico)\n- Busca rápida de ferramentas (🔍) na barra superior e atualização direta in-app\n\nv1.1\n- Nova interface clean com menu hambúrguer, ícone realista adaptativo, Downdetector 4x2 Brasil + Global e MAC obrigatório no LAN Scanner</string>
+    <string name="about_changelog">v1.3 — Downdetector 100% em tempo real (alertas ao vivo, Statuspage oficial e sondas HTTP); gráficos 60fps com curvas Bézier e radar animado; Bluetooth/BLE, Cobertura Indoor offline, Monitor Flutuante, Widget de tela inicial, Compartilhar IP/URL para o TraceX, DNS Changer VPN real, correções em Consumo por App, FTP, SSH, Telnet, Bonjour, UPnP, iPerf3, Vídeo e Dual-SIM.\nv1.2 — Player HD real em Transmissão de Vídeo, velocímetro redesenhado, Upload/Ping estabilizados, ponteiro analógico suave, canais animados e busca rápida.\nv1.1 — Nova interface clean com menu hambúrguer, ícone realista adaptativo, atualização direta no app e MAC obrigatório no LAN Scanner.</string>
     <string name="about_made_with">Feito com ❤️ para a comunidade por</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">Todos os direitos reservados.</string>
@@ -389,6 +389,37 @@
     <string name="wifi_sort_none">Sem ordenação</string>
     <string name="wifi_sort_open">Abertas / conhecidas</string>
     <string name="port_range">Faixa de portas</string>
+
+    <string name="bonjour_listening">Escutando serviços mDNS/Bonjour na rede local...</string>
+    <string name="bt_enable_prompt">Ativar Bluetooth nas configurações</string>
+    <string name="bt_scanning_count">Escaneando BLE/Bluetooth (%1$d encontrados)</string>
+    <string name="coverage_indoor_title">Mapeamento Indoor (100% offline)</string>
+    <string name="coverage_live_title">Sinal ao longo do tempo</string>
+    <string name="coverage_mark_spot">Marcar ponto / cômodo atual</string>
+    <string name="coverage_room_hint">Nome do cômodo ou ponto (ex.: Sala)</string>
+    <string name="dd_live_alerts_count">%1$d alertas ao vivo • %2$s</string>
+    <string name="dd_source_label">Fonte em tempo real</string>
+    <string name="discovery_none_found">Nenhum dispositivo UPnP respondeu nesta rede.</string>
+    <string name="docs_guide_body">• Analisador Wi-Fi: radar 2.4/5/6 GHz, canais em tempo real, estabilidade e ponteiro analógico.\n• Cobertura &amp; Indoor: grave o sinal Wi-Fi e celular por cômodo 100% offline e exporte em CSV.\n• Descoberta: UPnP, Bonjour/mDNS e Bluetooth/BLE com estimativa de distância.\n• LAN Scanner: exibição obrigatória de MAC, histórico salvo e varredura CIDR.\n• DNS Changer VPN: encaminhador local UDP/53 sem rotear seu tráfego comum.\n• Monitor Flutuante &amp; Widget: acompanhe dBm e KB/s ao vivo fora do app.\n• Compartilhar: envie qualquer IP ou URL de outro app para o TraceX.</string>
+    <string name="docs_guide_title">Guia das Ferramentas</string>
+    <string name="drawer_sub_bluetooth">Dispositivos BLE e pareados com RSSI</string>
+    <string name="drawer_sub_coverage">Linha do tempo e mapa indoor offline</string>
+    <string name="drawer_sub_docs">Guia rápido das ferramentas</string>
+    <string name="drawer_sub_favorites">Hosts salvos com ações rápidas</string>
+    <string name="overlay_notif_active">Monitor flutuante de rede ativo</string>
+    <string name="overlay_toggle_desc">Exibir pílula flutuante arrastável com Wi-Fi dBm e ↓/↑ KB/s sobre outros apps</string>
+    <string name="perm_bt_desc">Necessária para descobrir dispositivos Bluetooth e BLE próximos com sinal RSSI.</string>
+    <string name="perm_bt_title">Bluetooth / BLE</string>
+    <string name="perm_overlay_desc">Necessária para exibir o monitor flutuante de sinal e tráfego sobre outros aplicativos.</string>
+    <string name="perm_overlay_title">Janela Flutuante (Overlay)</string>
+    <string name="router_ssl_continue">Continuar (LAN local)</string>
+    <string name="router_ssl_msg">O roteador usa certificado HTTPS autoassinado na rede local. Deseja prosseguir?</string>
+    <string name="router_ssl_title">Certificado local do roteador</string>
+    <string name="shared_host_title">Host compartilhado</string>
+    <string name="tool_bluetooth_ble">Bluetooth / BLE</string>
+    <string name="tool_coverage_indoor">Cobertura &amp; Indoor</string>
+    <string name="tool_floating_overlay">Monitor Flutuante</string>
+    <string name="widget_wifi_label">TraceX Wi-Fi ao Vivo</string>
 </resources>
 
 

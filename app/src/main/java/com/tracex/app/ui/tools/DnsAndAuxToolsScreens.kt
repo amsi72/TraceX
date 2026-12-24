@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +73,7 @@ fun DnsToolsScreen(onBack: () -> Unit) {
     var benchmarking by remember { mutableStateOf(false) }
 
     val vpnRunning by DnsVpnService.isRunningFlow.collectAsState()
+    var runningQuery by remember { mutableStateOf(false) }
 
     val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -175,10 +177,11 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                     value = domain,
                     onValueChange = { domain = it },
                     label = { Text(stringResource(R.string.dns_domain)) },
+                    singleLine = true,
                     colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (mode == "Lookup") {
+                if (mode == "Lookup" || mode == "Propag.") {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -196,6 +199,7 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                 Button(
                     onClick = {
                         scope.launch {
+                            runningQuery = true
                             output = when (mode) {
                                 "Audit" -> DnsToolsEngine.dnsAudit(domain).lines()
                                 "DMARC" -> DnsToolsEngine.dmarcLookup(domain)
@@ -204,11 +208,16 @@ fun DnsToolsScreen(onBack: () -> Unit) {
                                 "Whois" -> ToolsEngine.whoisQuery(domain).lines()
                                 else -> DnsToolsEngine.dohLookup(domain, recordType)
                             }
+                            runningQuery = false
                         }
                     },
+                    enabled = !runningQuery,
                     colors = traceXPrimaryButtonColors(),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.dns_run, mode)) }
+                if (runningQuery) {
+                    androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 TerminalOutputBox(lines = output, modifier = Modifier.weight(1f))
             }
         }
@@ -218,8 +227,9 @@ fun DnsToolsScreen(onBack: () -> Unit) {
 @Composable
 fun WhoisScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("github.com") }
+    var query by remember { mutableStateOf(TargetHostHolder.consume("github.com")) }
     var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_whois), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -227,14 +237,25 @@ fun WhoisScreen(onBack: () -> Unit) {
                 value = query,
                 onValueChange = { query = it },
                 label = { Text(stringResource(R.string.ip_or_domain)) },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                onClick = { scope.launch { lines = ToolsEngine.whoisQuery(query).lines() } },
+                onClick = {
+                    scope.launch {
+                        loading = true
+                        lines = ToolsEngine.whoisQuery(query).lines()
+                        loading = false
+                    }
+                },
+                enabled = !loading,
                 colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.whois_action)) }
+            if (loading) {
+                androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             TerminalOutputBox(lines = lines, modifier = Modifier.weight(1f))
         }
     }
@@ -251,6 +272,7 @@ fun IpCalcScreen(onBack: () -> Unit) {
                 value = cidr,
                 onValueChange = { cidr = it },
                 label = { Text("IP/CIDR") },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -266,6 +288,7 @@ fun WebCrawlerScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf("https://example.com") }
     var links by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_web_crawler), onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -273,14 +296,25 @@ fun WebCrawlerScreen(onBack: () -> Unit) {
                 value = url,
                 onValueChange = { url = it },
                 label = { Text("URL") },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                onClick = { scope.launch { links = WebCrawlerEngine.extractLinks(url) } },
+                onClick = {
+                    scope.launch {
+                        loading = true
+                        links = WebCrawlerEngine.extractLinks(url)
+                        loading = false
+                    }
+                },
+                enabled = !loading,
                 colors = traceXPrimaryButtonColors(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.web_crawler_action)) }
+            if (loading) {
+                androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             TerminalOutputBox(lines = links, modifier = Modifier.weight(1f))
         }
     }
@@ -289,7 +323,7 @@ fun WebCrawlerScreen(onBack: () -> Unit) {
 @Composable
 fun Iperf3Screen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var host by remember { mutableStateOf("iperf.he.net") }
+    var host by remember { mutableStateOf("ping.online.net") }
     var port by remember { mutableStateOf("5201") }
     var proto by remember { mutableStateOf("TCP") }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -303,7 +337,11 @@ fun Iperf3Screen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("HE.net" to "iperf.he.net", "Online.net" to "ping.online.net", "Bouygues" to "bouygues.iperf.fr").forEach { (lbl, srv) ->
+                listOf(
+                    "Online.net" to "ping.online.net",
+                    "Bouygues" to "bouygues.iperf.fr",
+                    "UzTelecom" to "speedtest.uztelecom.uz"
+                ).forEach { (lbl, srv) ->
                     FilterChip(
                         selected = host == srv,
                         onClick = { host = srv; port = "5201" },
@@ -384,9 +422,21 @@ fun Iperf3Screen(onBack: () -> Unit) {
 @Composable
 fun NetStatsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val engine = remember { NetStatsEngine(context) }
     var apps by remember { mutableStateOf<List<AppUsageEntry>>(emptyList()) }
-    val hasPerm = engine.hasUsagePermission()
+    var permTick by remember { mutableStateOf(0) }
+    var loadingApps by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    val hasPerm = remember(permTick) { engine.hasUsagePermission() }
     var selectedDays by remember { mutableStateOf(5) }
     var sortCol by remember { mutableStateOf("RX") } // APP, RX, TX
     var total by remember { mutableStateOf(engine.getTotalTrafficBytes()) }
@@ -394,22 +444,26 @@ fun NetStatsScreen(onBack: () -> Unit) {
     var txKbps by remember { mutableStateOf(0.0) }
     val liveKbps = remember { mutableStateListOf<Double>() }
 
-    LaunchedEffect(hasPerm, selectedDays) {
-        if (hasPerm) apps = engine.queryTopApps(days = selectedDays)
+    LaunchedEffect(hasPerm, selectedDays, permTick) {
+        if (hasPerm) {
+            loadingApps = true
+            apps = engine.queryTopApps(days = selectedDays)
+            loadingApps = false
+        }
     }
 
     LaunchedEffect(Unit) {
         var prev = engine.getTotalTrafficBytes()
         while (true) {
-            kotlinx.coroutines.delay(1500L)
+            kotlinx.coroutines.delay(1000L)
             val now = engine.getTotalTrafficBytes()
             total = now
             val dRx = (now.first - prev.first).coerceAtLeast(0L)
             val dTx = (now.second - prev.second).coerceAtLeast(0L)
-            rxKbps = (dRx / 1024.0) / 1.5
-            txKbps = (dTx / 1024.0) / 1.5
+            rxKbps = dRx / 1024.0
+            txKbps = dTx / 1024.0
             liveKbps.add(rxKbps + txKbps)
-            if (liveKbps.size > 30) liveKbps.removeAt(0)
+            if (liveKbps.size > 36) liveKbps.removeAt(0)
             prev = now
         }
     }
@@ -485,13 +539,16 @@ fun NetStatsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                items(sortedApps, key = { it.packageName }) { app ->
+                if (loadingApps) {
+                    item { androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                }
+                items(sortedApps, key = { "${it.uid}_${it.packageName}" }) { app ->
                     val iconBmp = remember(app.packageName) {
                         runCatching {
                             val dr = context.packageManager.getApplicationIcon(app.packageName)
-                            val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                            val bmp = android.graphics.Bitmap.createBitmap(72, 72, android.graphics.Bitmap.Config.ARGB_8888)
                             val c = android.graphics.Canvas(bmp)
-                            dr.setBounds(0, 0, 64, 64)
+                            dr.setBounds(0, 0, 72, 72)
                             dr.draw(c)
                             bmp
                         }.getOrNull()
@@ -506,7 +563,7 @@ fun NetStatsScreen(onBack: () -> Unit) {
                                 androidx.compose.foundation.Image(
                                     bitmap = iconBmp.asImageBitmap(),
                                     contentDescription = app.appName,
-                                    modifier = Modifier.padding(2.dp)
+                                    modifier = Modifier.padding(2.dp).size(36.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {

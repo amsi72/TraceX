@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +39,7 @@ import com.tracex.app.ui.network.SectionCard
 import com.tracex.app.ui.theme.traceXOutlinedButtonColors
 import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -49,14 +51,30 @@ fun PortScanScreen(onBack: () -> Unit) {
     var host by remember { mutableStateOf(prefilled.ifBlank { "192.168.1.1" }) }
     var startPort by remember { mutableStateOf("1") }
     var endPort by remember { mutableStateOf("1024") }
-    var scanning by remember { mutableStateOf(false) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var scanProgress by remember { mutableFloatStateOf(0f) }
     var hasScanned by remember { mutableStateOf(false) }
     var openPorts by remember { mutableStateOf<List<PortScanResult>>(emptyList()) }
+
+    val scanning = scanJob?.isActive == true
 
     LaunchedEffect(Unit) {
         if (prefilled.isBlank()) {
             val gw = netEngine.collectDetails(false).wifiInterface.gateway
             if (gw != "N/A" && gw.isNotBlank()) host = gw
+        }
+    }
+
+    fun launchScan(ports: List<Int>) {
+        scanJob?.cancel()
+        hasScanned = true
+        openPorts = emptyList()
+        scanProgress = 0f
+        scanJob = scope.launch {
+            ToolsEngine.scanPortsFlow(host, ports).collect { (prog, hits) ->
+                scanProgress = prog
+                openPorts = hits
+            }
         }
     }
 
@@ -91,40 +109,33 @@ fun PortScanScreen(onBack: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (scanning) {
                 Button(
-                    onClick = {
-                        scope.launch {
-                            scanning = true
-                            hasScanned = true
-                            openPorts = ToolsEngine.scanPorts(host, ToolsEngine.commonPorts.map { it.first })
-                            scanning = false
-                        }
-                    },
-                    enabled = !scanning,
+                    onClick = { scanJob?.cancel() },
                     colors = traceXPrimaryButtonColors(),
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.port_common)) }
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("${stringResource(R.string.stop)} (${(scanProgress * 100).toInt()}%)")
+                }
+                LinearProgressIndicator(progress = { scanProgress }, modifier = Modifier.fillMaxWidth())
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { launchScan(ToolsEngine.commonPorts.map { it.first }) },
+                        colors = traceXPrimaryButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.port_common)) }
 
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            scanning = true
-                            hasScanned = true
+                    OutlinedButton(
+                        onClick = {
                             val s = (startPort.toIntOrNull() ?: 1).coerceIn(1, 65535)
                             val e = (endPort.toIntOrNull() ?: 1024).coerceIn(s, (s + 2000).coerceAtMost(65535))
-                            openPorts = ToolsEngine.scanPorts(host, (s..e).toList())
-                            scanning = false
-                        }
-                    },
-                    enabled = !scanning,
-                    colors = traceXOutlinedButtonColors(),
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.port_range)) }
-            }
-
-            if (scanning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            launchScan((s..e).toList())
+                        },
+                        colors = traceXOutlinedButtonColors(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.port_range)) }
+                }
             }
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {

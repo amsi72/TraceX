@@ -3,6 +3,7 @@ package com.tracex.app.ui.system
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,6 +74,15 @@ fun PermissionsScreen(onBack: () -> Unit) {
     val hasPhone = remember(refreshTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
     }
+    val hasBluetooth = remember(refreshTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+    val hasOverlay = remember(refreshTick) {
+        Settings.canDrawOverlays(context)
+    }
     val hasUsage = remember(refreshTick) {
         NetStatsEngine(context).hasUsagePermission()
     }
@@ -80,7 +90,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
         UpdateChecker.canInstallPackages(context)
     }
 
-    val grantedCount = listOf(hasLocation, hasPhone, hasUsage, hasInstall).count { it }
+    val grantedCount = listOf(hasLocation, hasPhone, hasBluetooth, hasOverlay, hasUsage, hasInstall).count { it }
 
     Scaffold(
         topBar = { TraceXTopBar(title = stringResource(R.string.menu_permissions), onBack = onBack) }
@@ -104,7 +114,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 Text(stringResource(R.string.perm_header), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.perm_count, grantedCount, 4),
+                    text = stringResource(R.string.perm_count, grantedCount, 6),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
@@ -116,12 +126,14 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 desc = stringResource(R.string.perm_location_desc),
                 granted = hasLocation,
                 onAllow = {
-                    permLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
+                    val reqs = mutableListOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
                     )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        reqs.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+                    }
+                    permLauncher.launch(reqs.toTypedArray())
                 }
             )
             PermissionCard(
@@ -134,6 +146,36 @@ fun PermissionsScreen(onBack: () -> Unit) {
                         reqs.add(Manifest.permission.POST_NOTIFICATIONS)
                     }
                     permLauncher.launch(reqs.toTypedArray())
+                }
+            )
+            PermissionCard(
+                title = stringResource(R.string.perm_bt_title),
+                desc = stringResource(R.string.perm_bt_desc),
+                granted = hasBluetooth,
+                onAllow = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        permLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.BLUETOOTH_SCAN,
+                                Manifest.permission.BLUETOOTH_CONNECT
+                            )
+                        )
+                    }
+                }
+            )
+            PermissionCard(
+                title = stringResource(R.string.perm_overlay_title),
+                desc = stringResource(R.string.perm_overlay_desc),
+                granted = hasOverlay,
+                onAllow = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
                 }
             )
             PermissionCard(

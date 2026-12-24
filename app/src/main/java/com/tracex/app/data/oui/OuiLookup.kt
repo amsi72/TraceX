@@ -200,11 +200,11 @@ object OuiLookup {
 
     fun lookup(mac: String?): String {
         if (mac.isNullOrBlank()) return "N/A"
-        val clean = mac.uppercase().replace("-", ":").trim()
-        if (clean.length < 8) return "N/A"
-        val prefix = clean.substring(0, 8)
+        val hex = mac.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }
+        if (hex.length < 6) return "N/A"
+        val prefix = "${hex.substring(0, 2)}:${hex.substring(2, 4)}:${hex.substring(4, 6)}"
         vendors[prefix]?.let { return it }
-        val firstOctet = prefix.substring(0, 2).toIntOrNull(16)
+        val firstOctet = hex.substring(0, 2).toIntOrNull(16)
         if (firstOctet != null && (firstOctet and 0x02) != 0) {
             return "MAC Privado / Aleatório"
         }

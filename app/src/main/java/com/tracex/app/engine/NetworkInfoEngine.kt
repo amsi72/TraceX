@@ -306,26 +306,54 @@ class NetworkInfoEngine(private val context: Context) {
         val netType = when (runCatching { tm.dataNetworkType }.getOrDefault(0)) {
             TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
             TelephonyManager.NETWORK_TYPE_LTE -> "4G LTE"
-            TelephonyManager.NETWORK_TYPE_HSPAP, TelephonyManager.NETWORK_TYPE_HSPA -> "3G HSPA+"
+            TelephonyManager.NETWORK_TYPE_HSPAP, TelephonyManager.NETWORK_TYPE_HSPA,
+            TelephonyManager.NETWORK_TYPE_HSDPA, TelephonyManager.NETWORK_TYPE_HSUPA -> "3G HSPA+"
             TelephonyManager.NETWORK_TYPE_UMTS -> "3G UMTS"
             TelephonyManager.NETWORK_TYPE_EDGE -> "2G EDGE"
             TelephonyManager.NETWORK_TYPE_GPRS -> "2G GPRS"
-            else -> "Mobile"
+            TelephonyManager.NETWORK_TYPE_IWLAN -> "Wi-Fi Calling"
+            TelephonyManager.NETWORK_TYPE_CDMA, TelephonyManager.NETWORK_TYPE_1xRTT,
+            TelephonyManager.NETWORK_TYPE_EVDO_0, TelephonyManager.NETWORK_TYPE_EVDO_A, TelephonyManager.NETWORK_TYPE_EVDO_B -> "3G CDMA"
+            else -> if (opName != "N/A") "Mobile" else "N/A"
         }
 
-        var dbm = -110
+        var dbm = Int.MIN_VALUE
         var rsrq = "N/A"
         var cellId = "N/A"
         var pci = "N/A"
         var earfcn = "N/A"
 
+        val expectedMcc = netOp.takeIf { it.length >= 5 }?.substring(0, 3)
+        val expectedMnc = netOp.takeIf { it.length >= 5 }?.substring(3)
+
         runCatching {
             val cells = tm.allCellInfo.orEmpty()
-            val reg = cells.firstOrNull { it.isRegistered } ?: cells.firstOrNull()
+            val registeredCells = cells.filter { it.isRegistered }
+            val matched = registeredCells.firstOrNull { cell ->
+                if (expectedMcc == null || expectedMnc == null) return@firstOrNull false
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && cell is CellInfoNr -> {
+                        val id = cell.cellIdentity as? android.telephony.CellIdentityNr
+                        id?.mccString == expectedMcc && id.mncString == expectedMnc
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoLte -> {
+                        cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoWcdma -> {
+                        cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoGsm -> {
+                        cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
+                    }
+                    else -> false
+                }
+            }
+            val slotIdx = label.filter { it.isDigit() }.toIntOrNull()?.minus(1) ?: 0
+            val reg = matched ?: registeredCells.getOrNull(slotIdx) ?: if (slotIdx == 0) cells.firstOrNull() else null
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && reg is CellInfoNr -> {
                     val ss = reg.cellSignalStrength as? CellSignalStrengthNr
-                    dbm = ss?.dbm ?: -95
+                    dbm = ss?.dbm?.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
                     rsrq = ss?.ssRsrq?.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
                     val id = reg.cellIdentity as? android.telephony.CellIdentityNr
                     cellId = id?.nci?.takeIf { it != Long.MAX_VALUE }?.toString() ?: "N/A"
@@ -333,7 +361,7 @@ class NetworkInfoEngine(private val context: Context) {
                     earfcn = id?.nrarfcn?.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
                 reg is CellInfoLte -> {
-                    dbm = reg.cellSignalStrength.dbm
+                    dbm = reg.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         rsrq = reg.cellSignalStrength.rsrq.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
                     }
@@ -342,14 +370,21 @@ class NetworkInfoEngine(private val context: Context) {
                     earfcn = reg.cellIdentity.earfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
                 reg is CellInfoWcdma -> {
-                    dbm = reg.cellSignalStrength.dbm
+                    dbm = reg.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
                     cellId = reg.cellIdentity.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                     pci = reg.cellIdentity.psc.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                     earfcn = reg.cellIdentity.uarfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
                 reg is CellInfoGsm -> {
-                    dbm = reg.cellSignalStrength.dbm
+                    dbm = reg.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
                     cellId = reg.cellIdentity.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                }
+            }
+            if (dbm == Int.MIN_VALUE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val ssList = tm.signalStrength?.cellSignalStrengths.orEmpty()
+                val fallbackDbm = ssList.firstOrNull()?.dbm
+                if (fallbackDbm != null && fallbackDbm in -145..-30) {
+                    dbm = fallbackDbm
                 }
             }
         }

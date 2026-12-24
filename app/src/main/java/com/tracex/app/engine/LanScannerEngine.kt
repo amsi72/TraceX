@@ -140,6 +140,8 @@ class LanScannerEngine(private val context: Context) {
         gatewayBssid: String,
         neighMap: Map<String, String>
     ): LanHostResult? {
+        val rttRegex = Regex("""time=([0-9.]+)""")
+        var parsedRttMs: Long? = null
         val t0 = System.nanoTime()
         val pingOk = if (isLocal) {
             true
@@ -148,17 +150,26 @@ class LanScannerEngine(private val context: Context) {
                 val p = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", ip)
                     .redirectErrorStream(true)
                     .start()
-                p.inputStream.use { it.readBytes() }
-                p.waitFor() == 0
+                try {
+                    val out = p.inputStream.bufferedReader().readText()
+                    val exit = p.waitFor()
+                    if (exit == 0) {
+                        parsedRttMs = rttRegex.find(out)?.groupValues?.get(1)?.toDoubleOrNull()?.toLong()?.coerceAtLeast(1L)
+                        true
+                    } else false
+                } finally {
+                    runCatching { p.destroy() }
+                }
             }.getOrDefault(false)
         }
-        val latencyMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+        val latencyMs = parsedRttMs ?: ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
 
+        val portsToCheck = if (pingOk || isGateway || isLocal) probePorts else listOf(80, 443, 22, 445)
         val openPorts = mutableListOf<Int>()
-        for (port in probePorts) {
+        for (port in portsToCheck) {
             val open = runCatching {
                 Socket().use { s ->
-                    s.connect(InetSocketAddress(ip, port), 150)
+                    s.connect(InetSocketAddress(ip, port), 140)
                     true
                 }
             }.getOrDefault(false)
@@ -203,16 +214,12 @@ class LanScannerEngine(private val context: Context) {
             isGateway = isGateway,
             respondedPing = pingOk,
             hasWeb = openPorts.contains(80) || openPorts.contains(443) || openPorts.contains(8080) || openPorts.contains(8443),
-            hasBonjour = hostName.endsWith(".local", ignoreCase = true) || openPorts.contains(5353),
-            hasIpv6 = isGateway || isLocal,
+            hasBonjour = hostName.endsWith(".local", ignoreCase = true),
+            hasIpv6 = isLocal,
             openPorts = openPorts
         )
     }
 
-    /**
-     * Userspace NetBIOS Node Status (NBSTAT UDP/137) query — works on Android 10-15 without root
-     * and returns both the NetBIOS computer name and the exact 6-byte Unit ID (MAC address).
-     */
     private fun queryNetBiosNbstat(ip: String): Pair<String, String>? {
         return runCatching {
             val request = byteArrayOf(
@@ -253,18 +260,19 @@ class LanScannerEngine(private val context: Context) {
         }.getOrNull()
     }
 
-    /**
-     * Safely invokes `/system/bin/ip neigh show` (never reads `/proc/net/arp`).
-     * On ROMs where netlink RTM_GETNEIGH is permitted, returns discovered IP -> MAC pairs.
-     */
     private fun readSafeNeighborTable(): Map<String, String> {
         val map = mutableMapOf<String, String>()
         runCatching {
             val proc = ProcessBuilder("/system/bin/ip", "neigh", "show")
                 .redirectErrorStream(true)
                 .start()
-            val out = proc.inputStream.bufferedReader().readText()
-            proc.waitFor()
+            val out = try {
+                val t = proc.inputStream.bufferedReader().readText()
+                proc.waitFor()
+                t
+            } finally {
+                runCatching { proc.destroy() }
+            }
             val macRegex = Regex("""([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})""")
             val ipRegex = Regex("""^(\d{1,3}(?:\.\d{1,3}){3})\s""")
             out.lines().forEach { line ->
@@ -292,7 +300,6 @@ class LanScannerEngine(private val context: Context) {
                     val m = hw.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
                     if (isValidMac(m)) return@runCatching m
                 }
-                // Try EUI-64 extraction from link-local IPv6 (fe80::xxxx:xxff:fexx:xxxx)
                 for (a in addrs) {
                     if (a is Inet6Address && a.isLinkLocalAddress) {
                         val b = a.address
@@ -320,16 +327,18 @@ class LanScannerEngine(private val context: Context) {
     private fun expandCidr(cidr: String): List<String> {
         val parts = cidr.trim().split("/")
         val baseIp = parts.getOrNull(0).orEmpty()
-        val prefix = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(22, 30) ?: 24
-        val octets = baseIp.split(".").mapNotNull { it.toIntOrNull()?.coerceIn(0, 255) }
+        val prefix = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(16, 32) ?: 24
+        val octets = baseIp.split(".").mapNotNull { it.toLongOrNull()?.coerceIn(0L, 255L) }
         if (octets.size != 4) return (1..254).map { "192.168.1.$it" }
-        val ipInt = (octets[0] shl 24) or (octets[1] shl 16) or (octets[2] shl 8) or octets[3]
-        val mask = -0x1 shl (32 - prefix)
-        val network = ipInt and mask
-        val broadcast = network or mask.inv()
+        val ipLong = (octets[0] shl 24) or (octets[1] shl 16) or (octets[2] shl 8) or octets[3]
+        if (prefix == 32) return listOf(baseIp)
+        val mask = (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
+        val network = ipLong and mask
+        val broadcast = network or (mask.inv() and 0xFFFFFFFFL)
         val list = mutableListOf<String>()
-        var cur = network + 1
-        while (cur < broadcast && list.size < 512) {
+        var cur = if (prefix == 31) network else network + 1L
+        val limit = if (prefix == 31) broadcast else broadcast - 1L
+        while (cur <= limit && list.size < 512) {
             list.add("${(cur ushr 24) and 0xFF}.${(cur ushr 16) and 0xFF}.${(cur ushr 8) and 0xFF}.${cur and 0xFF}")
             cur++
         }

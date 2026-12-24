@@ -46,6 +46,7 @@ import com.tracex.app.ui.theme.StatusRed
 import com.tracex.app.ui.theme.TraceXPrimaryDark
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
@@ -57,7 +58,7 @@ fun CompactArcGauge(
     val targetNorm = ((dbm.coerceIn(-110, -20) + 110) / 90f).coerceIn(0f, 1f)
     val norm by animateFloatAsState(
         targetValue = targetNorm,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessVeryLow),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
         label = "compact_arc_norm"
     )
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -114,12 +115,12 @@ fun SignalNeedleGauge(
     modifier: Modifier = Modifier
 ) {
     val clamped = dbm.coerceIn(-100, -20)
-    // Smooth analog damped spring physics for needle movement
+    // Ultra-smooth damped analog needle physics (60fps spring interpolation)
     val smoothDbm by animateFloatAsState(
         targetValue = clamped.toFloat(),
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessVeryLow
+            dampingRatio = 0.74f,
+            stiffness = 75f
         ),
         label = "analog_needle_dbm"
     )
@@ -136,9 +137,9 @@ fun SignalNeedleGauge(
     )
 
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(modifier = Modifier.size(width = 280.dp, height = 158.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(modifier = Modifier.size(width = 284.dp, height = 160.dp), contentAlignment = Alignment.BottomCenter) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = 5.dp.toPx()
+                val stroke = 5.5.dp.toPx()
                 val pad = 16.dp.toPx()
                 val diameter = size.width - pad * 2
                 val topLeft = Offset(pad, pad)
@@ -146,8 +147,9 @@ fun SignalNeedleGauge(
                 val center = Offset(size.width / 2f, pad + diameter / 2f)
                 val outerR = diameter / 2f
 
+                // Outer color zones
                 drawArc(
-                    color = StatusRed,
+                    color = StatusRed.copy(alpha = 0.35f),
                     startAngle = 180f,
                     sweepAngle = 52f,
                     useCenter = false,
@@ -156,7 +158,7 @@ fun SignalNeedleGauge(
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
                 drawArc(
-                    color = TraceXPrimaryDark,
+                    color = TraceXPrimaryDark.copy(alpha = 0.35f),
                     startAngle = 232f,
                     sweepAngle = 76f,
                     useCenter = false,
@@ -165,13 +167,24 @@ fun SignalNeedleGauge(
                     style = Stroke(width = stroke)
                 )
                 drawArc(
-                    color = StatusGreen,
+                    color = StatusGreen.copy(alpha = 0.35f),
                     startAngle = 308f,
                     sweepAngle = 52f,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+
+                // Live animated trailing glow arc synced to needle position
+                drawArc(
+                    brush = Brush.horizontalGradient(listOf(StatusRed, TraceXPrimaryDark, StatusGreen)),
+                    startAngle = 180f,
+                    sweepAngle = (180f * norm).coerceAtLeast(2f),
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke + 1.5.dp.toPx(), cap = StrokeCap.Round)
                 )
 
                 val textPaint = android.graphics.Paint().apply {
@@ -213,8 +226,8 @@ fun SignalNeedleGauge(
                     }
                 }
 
-                // Smooth glowing needle shortened cleanly so it NEVER overlaps numeric scale labels
-                val needleR = outerR - 34.dp.toPx()
+                // Smooth glowing tapered needle cleanly clearing all numeric scale labels
+                val needleR = outerR - 36.dp.toPx()
                 val tip = Offset(
                     x = center.x + (needleR * cos(angleRad)).toFloat(),
                     y = center.y + (needleR * sin(angleRad)).toFloat()
@@ -235,7 +248,7 @@ fun SignalNeedleGauge(
                 )
                 drawCircle(color = primary.copy(alpha = 0.25f), radius = 21.dp.toPx(), center = center)
                 drawCircle(color = primary, radius = 13.dp.toPx(), center = center)
-                drawCircle(color = Color(0xFF121C2C), radius = 10.dp.toPx(), center = center)
+                drawCircle(color = Color(0xFF121C2C), radius = 9.5.dp.toPx(), center = center)
             }
         }
         Row(
@@ -245,7 +258,7 @@ fun SignalNeedleGauge(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (dbm <= -120) "--" else "$clamped",
+                    text = if (dbm <= -120) "--" else "${smoothDbm.roundToInt()}",
                     fontSize = 20.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -279,10 +292,10 @@ fun SegmentedSignalBar(
     val targetNorm = ((dbm.coerceIn(-100, -25) + 100) / 75f).coerceIn(0f, 1f)
     val smoothNorm by animateFloatAsState(
         targetValue = targetNorm,
-        animationSpec = tween(durationMillis = 380),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow),
         label = "signal_bar_norm"
     )
-    val lit = (smoothNorm * segments).toInt().coerceIn(0, segments)
+    val litFloat = smoothNorm * segments
     val litColor = when {
         dbm >= -60 -> MaterialTheme.colorScheme.primary
         dbm >= -75 -> StatusAmber
@@ -295,11 +308,8 @@ fun SegmentedSignalBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         for (i in 0 until segments) {
-            val blockColor by animateColorAsState(
-                targetValue = if (i < lit) litColor else offColor,
-                animationSpec = tween(durationMillis = 260),
-                label = "sig_seg_$i"
-            )
+            val fillFrac = (litFloat - i).coerceIn(0f, 1f)
+            val blockColor = if (fillFrac <= 0.02f) offColor else litColor.copy(alpha = 0.25f + 0.75f * fillFrac)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -317,23 +327,43 @@ fun SegmentedRatingBlocks(
     maxScore: Int = 14,
     modifier: Modifier = Modifier
 ) {
-    val litColor = when {
-        score >= (maxScore * 0.72f) -> MaterialTheme.colorScheme.primary
-        score >= (maxScore * 0.42f) -> StatusAmber
+    SegmentedRatingBlocksFloat(scoreFloat = score.toFloat(), maxScore = maxScore, modifier = modifier)
+}
+
+@Composable
+fun SegmentedRatingBlocksFloat(
+    scoreFloat: Float,
+    maxScore: Int = 14,
+    modifier: Modifier = Modifier
+) {
+    val smoothScore by animateFloatAsState(
+        targetValue = scoreFloat.coerceIn(0.5f, maxScore.toFloat()),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessLow),
+        label = "rating_blocks_smooth"
+    )
+    val targetLitColor = when {
+        smoothScore >= (maxScore * 0.72f) -> MaterialTheme.colorScheme.primary
+        smoothScore >= (maxScore * 0.42f) -> StatusAmber
         else -> StatusRed
     }
+    val litColor by animateColorAsState(
+        targetValue = targetLitColor,
+        animationSpec = tween(durationMillis = 320),
+        label = "rating_lit_color"
+    )
     val offColor = MaterialTheme.colorScheme.surfaceVariant
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for (i in 1..maxScore) {
-            val blockColor by animateColorAsState(
-                targetValue = if (i <= score) litColor else offColor,
-                animationSpec = tween(durationMillis = 320),
-                label = "rate_blk_$i"
-            )
+        for (i in 0 until maxScore) {
+            val fillFrac = (smoothScore - i).coerceIn(0f, 1f)
+            val blockColor = if (fillFrac <= 0.02f) {
+                offColor
+            } else {
+                litColor.copy(alpha = 0.22f + 0.78f * fillFrac)
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)

@@ -1,9 +1,11 @@
 package com.tracex.app.engine
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,8 +44,8 @@ object SpeedTestEngine {
     )
 
     private val uploadEndpoints = listOf(
-        "https://speed.cloudflare.com/__up",
-        "https://postman-echo.com/post"
+        "https://speed.cloudflare.com/__up" to 1_572_864L,
+        "https://httpbin.org/post" to 262_144L
     )
 
     fun runSpeedTestFlow(): Flow<SpeedProgress> = channelFlow {
@@ -56,14 +58,13 @@ object SpeedTestEngine {
         // Real multi-sample ping (ICMP + TCP fallback, warm up first sample to avoid DNS/TLS cold-start skew)
         val pings = mutableListOf<Double>()
         var attempts = 0
-        ToolsEngine.singlePingMs("1.1.1.1") // warm up route/ARP
+        ToolsEngine.singlePingMs("1.1.1.1")
         repeat(5) {
+            if (!currentCoroutineContext().isActive) return@channelFlow
             attempts++
             val ms = ToolsEngine.singlePingMs("1.1.1.1")
                 ?: ToolsEngine.singlePingMs("8.8.8.8")
-            if (ms != null) {
-                pings.add(ms)
-            }
+            if (ms != null) pings.add(ms)
         }
         val avgPing = if (pings.isNotEmpty()) pings.average() else 0.0
         val jitter = if (pings.size >= 2) {
@@ -73,7 +74,7 @@ object SpeedTestEngine {
 
         send(SpeedProgress(SpeedPhase.DOWNLOAD, 0.0, 0.0, 0.0, avgPing, jitter, packetLossPct, serverLabel))
 
-        // Download phase (~6 seconds, EMA-smoothed gauge reading + raw samples for dual chart)
+        // Download phase (~6 seconds, cancellable immediately on Stop)
         var finalDl = 0.0
         var smoothDl = 0.0
         val dlStartNs = System.nanoTime()
@@ -83,33 +84,34 @@ object SpeedTestEngine {
         val dlDurationNs = 6_000_000_000L
 
         for ((label, endpoint) in downloadEndpoints) {
-            if ((System.nanoTime() - dlStartNs) >= dlDurationNs) break
+            if (!currentCoroutineContext().isActive || (System.nanoTime() - dlStartNs) >= dlDurationNs) break
             var endpointOk = false
-            while ((System.nanoTime() - dlStartNs) < dlDurationNs) {
+            while (currentCoroutineContext().isActive && (System.nanoTime() - dlStartNs) < dlDurationNs) {
                 val ok = runCatching {
                     val req = Request.Builder()
                         .url(endpoint)
-                        .header("User-Agent", "TraceX-Android")
+                        .header("User-Agent", "TraceX-Android/1.3")
                         .header("Cache-Control", "no-cache")
                         .build()
-                    client.newCall(req).execute().use { resp ->
+                    val call = client.newCall(req)
+                    call.execute().use { resp ->
                         if (!resp.isSuccessful) return@runCatching false
                         serverLabel = label
                         val stream = resp.body?.byteStream() ?: return@runCatching false
                         val buf = ByteArray(64 * 1024)
-                        while ((System.nanoTime() - dlStartNs) < dlDurationNs) {
+                        while (currentCoroutineContext().isActive && (System.nanoTime() - dlStartNs) < dlDurationNs) {
                             val read = stream.read(buf)
                             if (read <= 0) break
                             dlTotalBytes += read
                             dlWindowBytes += read
                             val now = System.nanoTime()
                             val dtSec = (now - dlLastEmitNs) / 1_000_000_000.0
-                            if (dtSec >= 0.22) {
+                            if (dtSec >= 0.18) {
                                 val instMbps = (dlWindowBytes * 8.0) / (dtSec * 1_000_000.0)
                                 dlSamples.add(instMbps)
                                 val elapsedSec = ((now - dlStartNs) / 1_000_000_000.0).coerceAtLeast(0.05)
                                 finalDl = (dlTotalBytes * 8.0) / (elapsedSec * 1_000_000.0)
-                                smoothDl = if (smoothDl <= 0.0) instMbps else (smoothDl * 0.6 + instMbps * 0.4)
+                                smoothDl = if (smoothDl <= 0.0) instMbps else (smoothDl * 0.58 + instMbps * 0.42)
                                 trySend(
                                     SpeedProgress(
                                         phase = SpeedPhase.DOWNLOAD,
@@ -128,6 +130,7 @@ object SpeedTestEngine {
                                 dlLastEmitNs = now
                             }
                         }
+                        if (!currentCoroutineContext().isActive) call.cancel()
                         true
                     }
                 }.getOrDefault(false)
@@ -136,6 +139,8 @@ object SpeedTestEngine {
             }
             if (endpointOk && dlTotalBytes > 0) break
         }
+        if (!currentCoroutineContext().isActive) return@channelFlow
+
         val dlElapsed = ((System.nanoTime() - dlStartNs) / 1_000_000_000.0).coerceAtLeast(0.1)
         if (dlTotalBytes > 0) {
             finalDl = (dlTotalBytes * 8.0) / (dlElapsed * 1_000_000.0)
@@ -145,7 +150,7 @@ object SpeedTestEngine {
             }
         }
 
-        // Upload phase (~5 seconds): fixed complete batches (1 MB each) so OkHttp NEVER throws ProtocolException!
+        // Upload phase (~5 seconds, complete batches + cancellable)
         send(
             SpeedProgress(
                 phase = SpeedPhase.UPLOAD,
@@ -170,11 +175,11 @@ object SpeedTestEngine {
         val ulDurationNs = 5_000_000_000L
         val chunk = ByteArray(32 * 1024) { 0x41 }
 
-        for (upUrl in uploadEndpoints) {
-            if ((System.nanoTime() - ulStartNs) >= ulDurationNs) break
+        for ((upUrl, maxBatch) in uploadEndpoints) {
+            if (!currentCoroutineContext().isActive || (System.nanoTime() - ulStartNs) >= ulDurationNs) break
             var upOk = false
-            while ((System.nanoTime() - ulStartNs) < ulDurationNs) {
-                val batchSize = if (finalDl > 80.0) 2_097_152L else 524_288L // 2 MB on fast links, 512 KB on slower links
+            while (currentCoroutineContext().isActive && (System.nanoTime() - ulStartNs) < ulDurationNs) {
+                val batchSize = if (finalDl > 60.0) maxBatch else minOf(maxBatch, 524_288L)
                 val ok = runCatching {
                     val body = object : RequestBody() {
                         override fun contentType() = "application/octet-stream".toMediaType()
@@ -189,13 +194,13 @@ object SpeedTestEngine {
                                 ulWindowSent += n
                                 val now = System.nanoTime()
                                 val dt = (now - ulLastEmitNs) / 1_000_000_000.0
-                                if (dt >= 0.22) {
+                                if (dt >= 0.18) {
                                     sink.flush()
                                     val instMbps = (ulWindowSent * 8.0) / (dt * 1_000_000.0)
                                     ulSamples.add(instMbps)
                                     val elapsedSec = ((now - ulStartNs) / 1_000_000_000.0).coerceAtLeast(0.05)
                                     finalUl = (ulSentTotal * 8.0) / (elapsedSec * 1_000_000.0)
-                                    smoothUl = if (smoothUl <= 0.0) instMbps else (smoothUl * 0.6 + instMbps * 0.4)
+                                    smoothUl = if (smoothUl <= 0.0) instMbps else (smoothUl * 0.58 + instMbps * 0.42)
                                     trySend(
                                         SpeedProgress(
                                             phase = SpeedPhase.UPLOAD,
@@ -219,7 +224,7 @@ object SpeedTestEngine {
                     }
                     val req = Request.Builder()
                         .url(upUrl)
-                        .header("User-Agent", "TraceX-Android")
+                        .header("User-Agent", "TraceX-Android/1.3")
                         .post(body)
                         .build()
                     client.newCall(req).execute().use { it.body?.close(); it.isSuccessful }
@@ -229,6 +234,7 @@ object SpeedTestEngine {
             }
             if (upOk && ulSentTotal > 0L) break
         }
+        if (!currentCoroutineContext().isActive) return@channelFlow
 
         val ulElapsed = ((System.nanoTime() - ulStartNs) / 1_000_000_000.0).coerceAtLeast(0.1)
         if (ulSentTotal > 0L) {

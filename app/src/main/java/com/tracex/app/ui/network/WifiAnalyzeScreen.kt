@@ -73,10 +73,11 @@ import com.tracex.app.engine.WifiAnalyzerEngine
 import com.tracex.app.engine.WifiMonitorService
 import com.tracex.app.ui.components.ChannelRadarChart
 import com.tracex.app.ui.components.QualityGradientBar
-import com.tracex.app.ui.components.SegmentedRatingBlocks
+import com.tracex.app.ui.components.SegmentedRatingBlocksFloat
 import com.tracex.app.ui.components.SegmentedSignalBar
 import com.tracex.app.ui.components.SignalNeedleGauge
 import com.tracex.app.ui.components.TraceXTopBar
+import com.tracex.app.ui.components.WifiChartPalette
 import com.tracex.app.ui.components.WifiTemporalChart
 import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
@@ -177,30 +178,60 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
+    var bandInitialized by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         collectSnapshot(triggerHardwareScan = true)
+        if (!bandInitialized) {
+            val freq = details?.wifiFreqMhz ?: 0
+            if (freq in 2400..2500) selectedBand = "2.4 GHz"
+            else if (freq >= 5925) selectedBand = "6 GHz"
+            else if (freq >= 4900) selectedBand = "5 GHz"
+            bandInitialized = true
+        }
         extIp = netEngine.fetchExternalIp(false)
     }
 
-    // Fast 450ms RSSI sampling for ultra-smooth analog needle & live animated channel scores
+    // Fast 300ms RSSI sampling + 600ms real-time temporal chart scroll for fluid 60fps gauges & charts
     LaunchedEffect(Unit) {
+        var fastTick = 0
         while (isActive) {
-            delay(450L)
+            delay(300L)
+            fastTick++
             val r = wifiEngine.getLiveRssi()
             if (r in -115..-15) {
                 liveRssi = r
             }
+            if (fastTick % 2 == 0) {
+                val connected = aps.firstOrNull { it.isConnected }
+                if (connected != null && liveRssi in -115..-15) {
+                    val key = "${connected.ssid} [${connected.bssid.takeLast(5)}]"
+                    val cur = temporalSeries[key].orEmpty()
+                    temporalSeries[key] = (cur + liveRssi).takeLast(40)
+                } else if (details?.wifiSsid != null && details?.wifiSsid != "N/A" && liveRssi in -115..-15) {
+                    val key = details!!.wifiSsid
+                    val cur = temporalSeries[key].orEmpty()
+                    temporalSeries[key] = (cur + liveRssi).takeLast(40)
+                }
+            }
         }
     }
 
-    // Periodic full scan/cache refresh every 2.5s
+    // Accurate 1-second timer
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(1000L)
+            elapsedSec++
+        }
+    }
+
+    // Periodic full scan/cache refresh every 3s
     LaunchedEffect(autoScan) {
         var tick = 0
         while (isActive) {
-            delay(2500L)
-            elapsedSec += 2
+            delay(3000L)
             tick++
-            val shouldHardwareScan = autoScan && (tick % 12 == 0)
+            val shouldHardwareScan = autoScan && (tick % 10 == 0)
             collectSnapshot(triggerHardwareScan = shouldHardwareScan)
         }
     }
@@ -402,9 +433,11 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                         checked = monitorActive,
                                         colors = traceXSwitchColors(),
                                         onCheckedChange = { enabled ->
-                                            val intent = Intent(context, WifiMonitorService::class.java)
-                                            if (enabled) ContextCompat.startForegroundService(context, intent)
-                                            else context.startService(intent.setAction(WifiMonitorService.ACTION_STOP))
+                                            runCatching {
+                                                val intent = Intent(context, WifiMonitorService::class.java)
+                                                if (enabled) ContextCompat.startForegroundService(context, intent)
+                                                else context.startService(intent.setAction(WifiMonitorService.ACTION_STOP))
+                                            }
                                         }
                                     )
                                 }
@@ -534,7 +567,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                     Spacer(Modifier.height(4.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("${stringResource(R.string.wifi_channel_num, cr.channel)}:", fontSize = 12.sp)
-                                        SegmentedRatingBlocks(score = cr.score, maxScore = 14, modifier = Modifier.weight(1f))
+                                        SegmentedRatingBlocksFloat(scoreFloat = cr.scoreFloat, maxScore = 14, modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -563,7 +596,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.primary
                                     )
-                                    SegmentedRatingBlocks(score = r.score, maxScore = 14, modifier = Modifier.weight(1f))
+                                    SegmentedRatingBlocksFloat(scoreFloat = r.scoreFloat, maxScore = 14, modifier = Modifier.weight(1f))
                                     Text(
                                         text = "${r.apCount} AP",
                                         fontSize = 11.sp,
@@ -599,7 +632,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 "${details?.wifiSsid ?: "--"} • Ch ${details?.wifiChannel ?: 0}"
                             )
                             Spacer(Modifier.height(6.dp))
-                            ChannelRadarChart(aps = aps, band = selectedBand, height = 260.dp)
+                            ChannelRadarChart(aps = aps, band = selectedBand, liveRssi = liveRssi, height = 260.dp)
                         }
                     }
                 }
@@ -607,7 +640,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionCard(stringResource(R.string.wifi_temporal_title)) {
                             temporalSeries.entries.take(5).forEachIndexed { idx, (label, vals) ->
-                                val col = listOf(StatusGreen, MaterialTheme.colorScheme.primary, StatusAmber, StatusRed, MaterialTheme.colorScheme.secondary)[idx % 5]
+                                val col = WifiChartPalette[idx % WifiChartPalette.size]
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("${idx + 1}. $label", fontSize = 12.sp, color = col, fontWeight = FontWeight.SemiBold)
                                     Text("${vals.lastOrNull() ?: -100} dBm", fontSize = 12.sp, color = col, fontWeight = FontWeight.Bold)
@@ -671,9 +704,11 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                                 } else {
                                     stabilityJob = scope.launch {
                                         while (isActive) {
+                                            val gw = details?.wifiInterface?.gateway?.takeIf { it != "N/A" && it.isNotBlank() } ?: "192.168.1.1"
+                                            val dhcp = details?.dhcpServer?.takeIf { it != "N/A" && it.isNotBlank() } ?: gw
                                             stability = wifiEngine.runStabilityTest(
-                                                gatewayIp = details?.wifiInterface?.gateway ?: "192.168.1.1",
-                                                dhcpIp = details?.dhcpServer ?: "192.168.1.1"
+                                                gatewayIp = gw,
+                                                dhcpIp = dhcp
                                             )
                                             delay(1500L)
                                         }

@@ -45,7 +45,8 @@ data class ChannelRating(
     val channel: Int,
     val band: String,
     val score: Int,
-    val apCount: Int
+    val apCount: Int,
+    val scoreFloat: Float = score.toFloat()
 )
 
 data class StabilityResult(
@@ -204,13 +205,17 @@ class WifiAnalyzerEngine(private val context: Context) {
                 val dist = abs(centerCh - ch)
                 if (dist <= halfWidthCh) {
                     if (ap.channel == ch || dist <= 2) count++
-                    val strengthWeight = ((effRssi + 100).coerceIn(8, 82)) / 24.0
+                    val strengthWeight = ((effRssi + 100).coerceIn(8, 82)) / 22.0
                     val factor = if (dist == 0) 1.0 else (1.0 - (dist.toDouble() / (halfWidthCh + 1.5))).coerceIn(0.25, 0.85)
                     penalty += strengthWeight * factor
                 }
             }
-            val score = (14 - penalty.toInt()).coerceIn(1, 14)
-            ChannelRating(channel = ch, band = band, score = score, apCount = count)
+            if (connectedChannel > 0 && ch == connectedChannel && liveRssi in -115..-15 && count == 0) {
+                count = 1
+                penalty += ((liveRssi + 100).coerceIn(8, 82)) / 26.0
+            }
+            val scoreFloat = (14.0 - penalty).toFloat().coerceIn(0.6f, 14.0f)
+            ChannelRating(channel = ch, band = band, score = scoreFloat.toInt().coerceIn(1, 14), apCount = count, scoreFloat = scoreFloat)
         }
     }
 

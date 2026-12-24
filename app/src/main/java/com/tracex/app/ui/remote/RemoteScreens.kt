@@ -1,9 +1,11 @@
 package com.tracex.app.ui.remote
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.tracex.app.R
 import com.tracex.app.engine.FtpClientEngine
 import com.tracex.app.engine.FtpRemoteEntry
@@ -57,6 +59,7 @@ import com.tracex.app.engine.FtpServerService
 import com.tracex.app.engine.SshClientEngine
 import com.tracex.app.engine.TelnetClientEngine
 import com.tracex.app.engine.WolEngine
+import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.TerminalKeyBar
 import com.tracex.app.ui.components.TerminalOutputBox
 import com.tracex.app.ui.components.TraceXTopBar
@@ -66,7 +69,9 @@ import com.tracex.app.ui.theme.traceXFilterChipColors
 import com.tracex.app.ui.theme.traceXOutlinedButtonColors
 import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun RemoteHubScreen(onBack: () -> Unit) {
@@ -77,7 +82,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
     var wolMac by remember { mutableStateOf("AA:BB:CC:DD:EE:FF") }
     var wolBroadcast by remember { mutableStateOf("255.255.255.255") }
 
-    var host by remember { mutableStateOf("192.168.1.1") }
+    var host by remember { mutableStateOf(TargetHostHolder.consume("192.168.1.1")) }
     var port by remember { mutableStateOf("22") }
     var user by remember { mutableStateOf("root") }
     var pass by remember { mutableStateOf("") }
@@ -87,6 +92,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
     var useFtps by remember { mutableStateOf(false) }
     var ftpCwd by remember { mutableStateOf("/") }
     var ftpEntries by remember { mutableStateOf<List<FtpRemoteEntry>>(emptyList()) }
+    var ftpStatusMsg by remember { mutableStateOf("") }
     var pendingDownloadName by remember { mutableStateOf<String?>(null) }
     var editorFileName by remember { mutableStateOf<String?>(null) }
     var editorContent by remember { mutableStateOf("") }
@@ -96,12 +102,15 @@ fun RemoteHubScreen(onBack: () -> Unit) {
     val sshEngine = remember { SshClientEngine() }
     val telnetEngine = remember { TelnetClientEngine() }
     val ftpEngine = remember { FtpClientEngine() }
+    val ftpConnected by ftpEngine.isConnectedFlow.collectAsState()
+    val telnetConnected by telnetEngine.isConnectedFlow.collectAsState()
     val ftpServerRunning by FtpServerService.isRunningFlow.collectAsState()
 
     LaunchedEffect(sshEngine) {
-        sshEngine.outputFlow.collect { line ->
-            output.add(line)
-        }
+        sshEngine.outputFlow.collect { line -> output.add(line) }
+    }
+    LaunchedEffect(telnetEngine) {
+        telnetEngine.outputFlow.collect { line -> output.add(line) }
     }
 
     DisposableEffect(Unit) {
@@ -115,25 +124,31 @@ fun RemoteHubScreen(onBack: () -> Unit) {
     val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val fileName = runCatching {
-                    context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                val fileName = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                        }
+                    }.getOrNull() ?: "upload_${System.currentTimeMillis()}.bin"
+                }
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            ftpEngine.uploadFile(fileName, stream).getOrThrow()
+                        } ?: error("Cannot open file")
                     }
-                }.getOrNull() ?: "upload_${System.currentTimeMillis()}.bin"
-                val res = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        ftpEngine.uploadFile(fileName, stream).getOrThrow()
-                    } ?: error("Cannot open file")
                 }
                 res.onSuccess {
-                    output.add("Uploaded: $fileName")
+                    ftpStatusMsg = "Uploaded: $fileName"
+                    output.add(ftpStatusMsg)
                     ftpEngine.refreshDirectory().onSuccess { (cwd, list) ->
                         ftpCwd = cwd
                         ftpEntries = list
                     }
                 }.onFailure {
-                    output.add("FTP upload error: ${it.message}")
+                    ftpStatusMsg = "FTP upload error: ${it.message}"
+                    output.add(ftpStatusMsg)
                 }
             }
         }
@@ -144,13 +159,20 @@ fun RemoteHubScreen(onBack: () -> Unit) {
         pendingDownloadName = null
         if (uri != null && !target.isNullOrBlank()) {
             scope.launch {
-                val res = runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        ftpEngine.downloadFile(target, out).getOrThrow()
-                    } ?: error("Cannot open destination")
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            ftpEngine.downloadFile(target, out).getOrThrow()
+                        } ?: error("Cannot open destination")
+                    }
                 }
-                res.onSuccess { output.add("Downloaded: $target") }
-                    .onFailure { output.add("FTP download error: ${it.message}") }
+                res.onSuccess {
+                    ftpStatusMsg = "Downloaded: $target"
+                    output.add(ftpStatusMsg)
+                }.onFailure {
+                    ftpStatusMsg = "FTP download error: ${it.message}"
+                    output.add(ftpStatusMsg)
+                }
             }
         }
     }
@@ -178,7 +200,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             port = when (t) {
                                 "SSH" -> "22"
                                 "Telnet" -> "23"
-                                "FTP" -> if (useFtps) "990" else "21"
+                                "FTP" -> "21"
                                 "FTP Srv" -> "2121"
                                 else -> port
                             }
@@ -310,27 +332,47 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                output.add(telnetEngine.connect(host, port.toIntOrNull() ?: 23).getOrElse { "Error: ${it.message}" })
-                            }
-                        },
-                        colors = traceXPrimaryButtonColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.remote_connect_telnet)) }
-                    OutlinedTextField(
-                        value = cmd,
-                        onValueChange = { cmd = it },
-                        label = { Text(stringResource(R.string.remote_command)) },
-                        colors = traceXOutlinedTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = { scope.launch { output.add(telnetEngine.sendCommand(cmd)) } },
-                        colors = traceXPrimaryButtonColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.remote_send)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    output.add(telnetEngine.connect(host, port.toIntOrNull() ?: 23).getOrElse { "Error: ${it.message}" })
+                                }
+                            },
+                            colors = traceXPrimaryButtonColors(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.remote_connect_telnet)) }
+                        if (telnetConnected) {
+                            OutlinedButton(
+                                onClick = {
+                                    telnetEngine.disconnect()
+                                    output.add("Telnet disconnected.")
+                                },
+                                colors = traceXOutlinedButtonColors(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text(stringResource(R.string.remote_disconnect)) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = cmd,
+                            onValueChange = { cmd = it },
+                            label = { Text(stringResource(R.string.remote_command)) },
+                            singleLine = true,
+                            colors = traceXOutlinedTextFieldColors(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    output.add("> $cmd")
+                                    val err = telnetEngine.sendCommand(cmd)
+                                    if (err.isNotBlank()) output.add(err)
+                                }
+                            },
+                            colors = traceXPrimaryButtonColors()
+                        ) { Text(stringResource(R.string.remote_send)) }
+                    }
                     TerminalOutputBox(lines = output, modifier = Modifier.weight(1f))
                 }
                 "FTP" -> {
@@ -372,11 +414,23 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             Checkbox(checked = useFtps, onCheckedChange = { useFtps = it })
                             Text(stringResource(R.string.remote_ftps_tls), fontSize = 13.sp)
                         }
-                        if (ftpEngine.isConnected) {
-                            OutlinedButton(
-                                onClick = { uploadLauncher.launch(arrayOf("*/*")) },
-                                colors = traceXOutlinedButtonColors()
-                            ) { Text(stringResource(R.string.remote_upload)) }
+                        if (ftpConnected) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                                    colors = traceXOutlinedButtonColors()
+                                ) { Text(stringResource(R.string.remote_upload), fontSize = 12.sp) }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            ftpEngine.disconnectAsync()
+                                            ftpEntries = emptyList()
+                                            ftpStatusMsg = "FTP disconnected."
+                                        }
+                                    },
+                                    colors = traceXOutlinedButtonColors()
+                                ) { Text(stringResource(R.string.remote_disconnect), fontSize = 12.sp) }
+                            }
                         }
                     }
                     Button(
@@ -386,16 +440,24 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                 r.onSuccess { (cwd, list) ->
                                     ftpCwd = cwd
                                     ftpEntries = list
-                                    output.add("FTP $cwd (${list.size} items)")
-                                }.onFailure { output.add("FTP error: ${it.message}") }
+                                    ftpStatusMsg = "FTP $cwd (${list.size} items)"
+                                    output.add(ftpStatusMsg)
+                                }.onFailure {
+                                    ftpStatusMsg = "FTP error: ${it.message}"
+                                    output.add(ftpStatusMsg)
+                                }
                             }
                         },
                         colors = traceXPrimaryButtonColors(),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.remote_connect_ftp)) }
 
-                    if (ftpEntries.isNotEmpty() || ftpEngine.isConnected) {
-                        Text(text = ftpCwd, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    if (ftpStatusMsg.isNotBlank()) {
+                        Text(text = ftpStatusMsg, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                    }
+
+                    if (ftpConnected) {
+                        Text(text = ftpCwd, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -411,7 +473,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                                 ftpEngine.changeDirectory("..").onSuccess { (cwd, list) ->
                                                     ftpCwd = cwd
                                                     ftpEntries = list
-                                                }
+                                                }.onFailure { ftpStatusMsg = "Error: ${it.message}" }
                                             }
                                         }
                                         .padding(10.dp)
@@ -430,7 +492,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                                 ftpEngine.changeDirectory(entry.name).onSuccess { (cwd, list) ->
                                                     ftpCwd = cwd
                                                     ftpEntries = list
-                                                }
+                                                }.onFailure { ftpStatusMsg = "Error: ${it.message}" }
                                             }
                                         }
                                         .padding(10.dp),
@@ -455,7 +517,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                                         ftpEngine.downloadBytes(entry.name).onSuccess { bytes ->
                                                             editorFileName = entry.name
                                                             editorContent = String(bytes, Charsets.UTF_8)
-                                                        }.onFailure { output.add("Error: ${it.message}") }
+                                                        }.onFailure { ftpStatusMsg = "Error: ${it.message}" }
                                                     }
                                                 }) { Text(stringResource(R.string.remote_edit)) }
                                             }
@@ -465,7 +527,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                                         ftpEngine.downloadBytes(entry.name).onSuccess { bytes ->
                                                             viewerImageName = entry.name
                                                             viewerImageBytes = bytes
-                                                        }.onFailure { output.add("Error: ${it.message}") }
+                                                        }.onFailure { ftpStatusMsg = "Error: ${it.message}" }
                                                     }
                                                 }) { Text(stringResource(R.string.remote_view)) }
                                             }
@@ -503,11 +565,13 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                                 output.add("FTP Server stopped.")
                             } else {
                                 val p = port.toIntOrNull() ?: 2121
-                                androidx.core.content.ContextCompat.startForegroundService(
-                                    context,
-                                    Intent(context, FtpServerService::class.java).putExtra("port", p)
-                                )
-                                output.add("FTP Server started on port $p.")
+                                runCatching {
+                                    androidx.core.content.ContextCompat.startForegroundService(
+                                        context,
+                                        Intent(context, FtpServerService::class.java).putExtra("port", p)
+                                    )
+                                    output.add("FTP Server started on port $p.")
+                                }.onFailure { output.add("Error: ${it.message}") }
                             }
                         },
                         colors = traceXPrimaryButtonColors(),
@@ -544,8 +608,12 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                     onClick = {
                         scope.launch {
                             ftpEngine.uploadText(editingFile, editorContent).onSuccess {
-                                output.add("Saved: $editingFile")
-                            }.onFailure { output.add("Save error: ${it.message}") }
+                                ftpStatusMsg = "Saved: $editingFile"
+                                output.add(ftpStatusMsg)
+                            }.onFailure {
+                                ftpStatusMsg = "Save error: ${it.message}"
+                                output.add(ftpStatusMsg)
+                            }
                             editorFileName = null
                         }
                     }
@@ -560,6 +628,9 @@ fun RemoteHubScreen(onBack: () -> Unit) {
     val imgName = viewerImageName
     val imgBytes = viewerImageBytes
     if (imgName != null && imgBytes != null) {
+        val decodedBmp = remember(imgBytes) {
+            runCatching { BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size) }.getOrNull()
+        }
         AlertDialog(
             onDismissRequest = {
                 viewerImageName = null
@@ -568,12 +639,16 @@ fun RemoteHubScreen(onBack: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.remote_ftp_image_title, imgName)) },
             text = {
-                AsyncImage(
-                    model = imgBytes,
-                    contentDescription = imgName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
-                )
+                if (decodedBmp != null) {
+                    Image(
+                        bitmap = decodedBmp.asImageBitmap(),
+                        contentDescription = imgName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                    )
+                } else {
+                    Text("Não foi possível decodificar a imagem.", fontSize = 13.sp)
+                }
             },
             confirmButton = {
                 TextButton(onClick = {

@@ -322,7 +322,7 @@ fun SpeedTestScreen(
                                         job = scope.launch {
                                             SpeedTestEngine.runSpeedTestFlow().collect { p ->
                                                 progress = p
-                                                if (p.phase == SpeedPhase.DONE) {
+                                                if (p.phase == SpeedPhase.DONE && (p.downloadMbps > 0.0 || p.uploadMbps > 0.0)) {
                                                     db.speedRecordDao().insert(
                                                         SpeedRecordEntity(
                                                             downloadMbps = p.downloadMbps,

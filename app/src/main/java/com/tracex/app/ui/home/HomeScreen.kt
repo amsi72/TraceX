@@ -1,13 +1,19 @@
 package com.tracex.app.ui.home
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,36 +42,37 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,8 +87,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -103,7 +112,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -123,22 +131,30 @@ import com.tracex.app.engine.CellularSimInfo
 import com.tracex.app.engine.DowndetectorEngine
 import com.tracex.app.engine.DowndetectorRegion
 import com.tracex.app.engine.DowndetectorService
+import com.tracex.app.engine.FloatingOverlayService
 import com.tracex.app.engine.FullNetworkDetails
 import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.engine.ReleaseInfo
 import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.engine.UpdateChecker
+import com.tracex.app.engine.WifiAnalyzerEngine
 import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.InAppUpdateDialog
+import com.tracex.app.ui.components.SparklineChart
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
 import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusRed
+import com.tracex.app.ui.theme.traceXOutlinedButtonColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private data class DrawerNavItem(
     val route: String,
@@ -158,13 +174,20 @@ fun HomeScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val settings = remember { SettingsStore(context) }
     val netEngine = remember { NetworkInfoEngine(context) }
+    val wifiEngine = remember { WifiAnalyzerEngine(context) }
 
     val autoUpdateEnabled by settings.autoUpdateEnabled.collectAsState(initial = true)
+    val overlayRunning by FloatingOverlayService.isRunningFlow.collectAsState()
+    val sharedHost by TargetHostHolder.sharedHostFlow.collectAsState()
+
     var pendingRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
     var checkedAutoUpdate by remember { mutableStateOf(false) }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var details by remember { mutableStateOf<FullNetworkDetails?>(null) }
+    var liveWifiRssi by remember { mutableIntStateOf(-127) }
+    var cachedExtV4 by remember { mutableStateOf("N/A") }
+    var cachedExtV6 by remember { mutableStateOf("N/A") }
 
     var gatewayMs by remember { mutableStateOf<Double?>(null) }
     var googleMs by remember { mutableStateOf<Double?>(null) }
@@ -174,55 +197,57 @@ fun HomeScreen(
     var ddRegion by remember { mutableStateOf(DowndetectorRegion.BRASIL) }
     var ddServices by remember { mutableStateOf<List<DowndetectorService>>(emptyList()) }
     var ddUpdatedAt by remember { mutableStateOf("--:--") }
+    var ddAlertCount by remember { mutableIntStateOf(0) }
+    var ddLoading by remember { mutableStateOf(false) }
     var selectedService by remember { mutableStateOf<DowndetectorService?>(null) }
     var showMultiSimDialog by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        scope.launch { details = netEngine.collectDetails(includeExternalIp = true) }
-    }
-
-    LaunchedEffect(Unit) {
-        val missing = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.READ_PHONE_STATE)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            missing.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (missing.isNotEmpty()) {
-            permLauncher.launch(missing.toTypedArray())
-        }
-    }
-
-    // Silent auto-update check directly in-app
+    // Rate-limited silent in-app update check (every 6h)
     LaunchedEffect(autoUpdateEnabled) {
         if (autoUpdateEnabled && !checkedAutoUpdate) {
             checkedAutoUpdate = true
-            UpdateChecker.checkLatestRelease().onSuccess { rel ->
-                if (rel.isNewer) pendingRelease = rel
+            runCatching {
+                val lastCheck = settings.lastUpdateCheck.first()
+                val now = System.currentTimeMillis()
+                if (now - lastCheck >= 6L * 60L * 60L * 1000L) {
+                    settings.setLastUpdateCheck(now)
+                    UpdateChecker.checkLatestRelease().onSuccess { rel ->
+                        if (rel.isNewer) pendingRelease = rel
+                    }
+                }
             }
         }
     }
 
-    // Periodic live network & latency telemetry
+    // Fast 700ms live Wi-Fi RSSI polling so Home Hero Ring animates fluidly at 60fps
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val r = wifiEngine.getLiveRssi()
+            if (r in -115..-15) liveWifiRssi = r
+            delay(700L)
+        }
+    }
+
+    // Periodic live network & latency telemetry (preserving cached External IPv4/IPv6!)
     LaunchedEffect(Unit) {
         var first = true
-        while (true) {
+        while (isActive) {
             val snap = netEngine.collectDetails(includeExternalIp = first)
-            details = snap
-            first = false
+            if (first) {
+                if (snap.externalIpv4 != "N/A") cachedExtV4 = snap.externalIpv4
+                if (snap.externalIpv6 != "N/A") cachedExtV6 = snap.externalIpv6
+                first = false
+            }
+            if (snap.wifiRssi in -115..-15) liveWifiRssi = snap.wifiRssi
+            details = snap.copy(
+                externalIpv4 = if (snap.externalIpv4 != "N/A") snap.externalIpv4 else cachedExtV4,
+                externalIpv6 = if (snap.externalIpv6 != "N/A") snap.externalIpv6 else cachedExtV6
+            )
 
-            val gw = snap.wifiInterface.gateway.takeIf { it != "N/A" } ?: "192.168.1.1"
-            val dGw = async { ToolsEngine.singlePingMs(gw) }
+            val gw = snap.wifiInterface.gateway.takeIf { it != "N/A" && it.isNotBlank() }
+            val dGw = async { if (gw != null) ToolsEngine.singlePingMs(gw) else null }
             val dG = async { ToolsEngine.singlePingMs("8.8.8.8") }
             val dM = async { ToolsEngine.singlePingMs("facebook.com") }
             val dX = async { ToolsEngine.singlePingMs("1.1.1.1") }
@@ -231,17 +256,20 @@ fun HomeScreen(
             metaMs = dM.await()
             xMs = dX.await()
 
-            delay(5000L)
+            delay(4500L)
         }
     }
 
-    // Load & auto-refresh Downdetector every 90s when region changes
+    // Real-time Downdetector live outage monitoring (auto-refresh every 45s)
     LaunchedEffect(ddRegion) {
-        while (true) {
-            val (list, ts) = DowndetectorEngine.fetchLiveServices(ddRegion)
-            ddServices = list
-            ddUpdatedAt = ts
-            delay(90_000L)
+        while (isActive) {
+            ddLoading = true
+            val snap = DowndetectorEngine.fetchLiveSnapshot(ddRegion)
+            ddServices = snap.services
+            ddUpdatedAt = snap.updatedAt
+            ddAlertCount = snap.activeAlertCount
+            ddLoading = false
+            delay(45_000L)
         }
     }
 
@@ -249,6 +277,54 @@ fun HomeScreen(
         InAppUpdateDialog(
             release = rel,
             onDismiss = { pendingRelease = null }
+        )
+    }
+
+    // Instant Share-to-TraceX (ACTION_SEND) tool chooser
+    sharedHost?.let { incoming ->
+        AlertDialog(
+            onDismissRequest = { TargetHostHolder.clearSharedHost() },
+            title = { Text(stringResource(R.string.shared_host_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = incoming,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    val targets = listOf(
+                        "ping" to R.string.tool_ping,
+                        "traceroute" to R.string.tool_traceroute,
+                        "port_scan" to R.string.tool_port_scanner,
+                        "dns_tools" to R.string.tool_dns_tools,
+                        "ip_tools_hub" to R.string.tool_ip_lookup,
+                        "whois" to R.string.tool_whois
+                    )
+                    targets.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { (route, lblRes) ->
+                                OutlinedButton(
+                                    onClick = {
+                                        TargetHostHolder.set(incoming)
+                                        TargetHostHolder.clearSharedHost()
+                                        onNavigate(route)
+                                    },
+                                    colors = traceXOutlinedButtonColors(),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(stringResource(lblRes), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { TargetHostHolder.clearSharedHost() }) {
+                    Text(stringResource(R.string.close))
+                }
+            }
         )
     }
 
@@ -266,7 +342,12 @@ fun HomeScreen(
                     ) {
                         Text(svc.shortCode, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                     }
-                    Text(svc.name, fontWeight = FontWeight.Bold)
+                    Column {
+                        Text(svc.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (svc.ageLabel.isNotBlank()) {
+                            Text(svc.ageLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 }
             },
             text = {
@@ -281,16 +362,30 @@ fun HomeScreen(
                         svc.statusLevel == 1 -> StatusAmber
                         else -> StatusGreen
                     }
+                    if (svc.incidentSummary.isNotBlank()) {
+                        Text(
+                            text = svc.incidentSummary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusColor
+                        )
+                    }
                     DetailRow(stringResource(R.string.label_status), statusText)
+                    if (svc.sourceLabel.isNotBlank()) {
+                        DetailRow(stringResource(R.string.dd_source_label), svc.sourceLabel)
+                    }
+                    svc.latencyMs?.let { ms ->
+                        DetailRow(stringResource(R.string.label_latency), "$ms ms (HTTPS)")
+                    }
                     DetailRow(
                         stringResource(R.string.dd_region_label),
                         if (svc.region == DowndetectorRegion.BRASIL) stringResource(R.string.dd_brasil) else stringResource(R.string.dd_global)
                     )
                     DetailRow(stringResource(R.string.label_updated), svc.updatedAt)
-                    SparklineCanvas(
+                    SparklineChart(
                         points = svc.points,
                         lineColor = statusColor,
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     )
                 }
             },
@@ -326,11 +421,12 @@ fun HomeScreen(
                         Text(stringResource(R.string.net_no_sim), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         sims.forEach { sim ->
+                            val sigStr = if (sim.signalDbm in -145..-30) "${sim.signalDbm} dBm (RSRQ ${sim.rsrqDb})" else "N/A"
                             SectionCard("${sim.slotLabel} • ${sim.operatorName}") {
                                 DetailRow(stringResource(R.string.net_sim_operator), sim.simOperatorName)
                                 DetailRow(stringResource(R.string.net_network_type), sim.networkType)
                                 DetailRow("MCC / MNC", "${sim.simMccMnc} / ${sim.netMccMnc}")
-                                DetailRow(stringResource(R.string.net_signal), "${sim.signalDbm} dBm (RSRQ ${sim.rsrqDb})")
+                                DetailRow(stringResource(R.string.net_signal), sigStr)
                                 DetailRow("Cell ID / PCI", "${sim.cellId} / ${sim.pci}")
                                 DetailRow("EARFCN", sim.earfcn)
                             }
@@ -347,13 +443,13 @@ fun HomeScreen(
     fun navigateFromDrawer(route: String) {
         scope.launch {
             drawerState.close()
-            if (route == "home") {
-                selectedTab = 0
-            } else if (route == "router_auto") {
-                val gw = details?.wifiInterface?.gateway?.takeIf { it != "N/A" } ?: "192.168.1.1"
-                onNavigate("router/$gw")
-            } else {
-                onNavigate(route)
+            when (route) {
+                "home" -> selectedTab = 0
+                "router_auto" -> {
+                    val gw = details?.wifiInterface?.gateway?.takeIf { it != "N/A" } ?: "192.168.1.1"
+                    onNavigate("router/$gw")
+                }
+                else -> onNavigate(route)
             }
         }
     }
@@ -366,17 +462,19 @@ fun HomeScreen(
             ),
             R.string.drawer_sec_wifi_lan to listOf(
                 DrawerNavItem("wifi_analyze", R.string.tool_wifi_analyzer, R.string.drawer_sub_wifi, Icons.Default.Wifi),
+                DrawerNavItem("coverage_monitor", R.string.tool_coverage_indoor, R.string.drawer_sub_coverage, Icons.Default.Timeline),
                 DrawerNavItem("lan_scan", R.string.tool_lan_scanner, R.string.drawer_sub_lan, Icons.Default.Computer),
                 DrawerNavItem("net_stats", R.string.tool_net_stats, R.string.drawer_sub_netstats, Icons.Default.DataUsage),
                 DrawerNavItem("port_scan", R.string.tool_port_scanner, R.string.drawer_sub_ports, Icons.Default.Security),
                 DrawerNavItem("discovery_hub", R.string.tool_discovery_hub, R.string.drawer_sub_discovery, Icons.Default.Radar),
+                DrawerNavItem("bluetooth_scan", R.string.tool_bluetooth_ble, R.string.drawer_sub_bluetooth, Icons.Default.Bluetooth),
                 DrawerNavItem("router_auto", R.string.tool_router_config, R.string.drawer_sub_router, Icons.Default.Router)
             ),
             R.string.drawer_sec_tests to listOf(
                 DrawerNavItem("speed_test", R.string.tool_speed_test, R.string.drawer_sub_speed, Icons.Default.Speed),
                 DrawerNavItem("ping", R.string.tool_ping, R.string.drawer_sub_ping, Icons.Default.NetworkCheck),
                 DrawerNavItem("traceroute", R.string.tool_traceroute, R.string.drawer_sub_trace, Icons.Default.Route),
-                DrawerNavItem("web_video_test", R.string.tool_web_video, R.string.drawer_sub_webvideo, Icons.Default.PlayCircle),
+                DrawerNavItem("web_video_test/0", R.string.tool_web_video, R.string.drawer_sub_webvideo, Icons.Default.PlayCircle),
                 DrawerNavItem("iperf3", R.string.tool_iperf3, R.string.drawer_sub_iperf, Icons.Default.Cloud)
             ),
             R.string.drawer_sec_dns to listOf(
@@ -389,6 +487,8 @@ fun HomeScreen(
                 DrawerNavItem("dev_utils", R.string.tool_dev_utils, R.string.drawer_sub_dev, Icons.Default.Build)
             ),
             R.string.drawer_sec_system to listOf(
+                DrawerNavItem("favorites", R.string.menu_favorites, R.string.drawer_sub_favorites, Icons.Default.Star),
+                DrawerNavItem("docs", R.string.menu_docs, R.string.drawer_sub_docs, Icons.Default.MenuBook),
                 DrawerNavItem("settings", R.string.menu_settings, R.string.drawer_sub_settings, Icons.Default.Settings),
                 DrawerNavItem("support", R.string.menu_support, R.string.drawer_sub_support, Icons.Default.Favorite),
                 DrawerNavItem("about", R.string.menu_about, R.string.drawer_sub_about, Icons.Default.Info)
@@ -457,7 +557,6 @@ fun HomeScreen(
                 modifier = Modifier.width(308.dp)
             ) {
                 Column(modifier = Modifier.fillMaxHeight()) {
-                    // Drawer Brand Header
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -509,6 +608,40 @@ fun HomeScreen(
                         ) {
                             Text("● $ssid", fontSize = 12.sp, color = StatusGreen, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Text(localIp, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        // Quick Live Floating Overlay Toggle inside Drawer
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Layers, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Text(stringResource(R.string.tool_floating_overlay), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Switch(
+                                checked = overlayRunning,
+                                colors = traceXSwitchColors(),
+                                onCheckedChange = { enable ->
+                                    if (enable) {
+                                        if (!Settings.canDrawOverlays(context)) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        } else {
+                                            runCatching {
+                                                ContextCompat.startForegroundService(context, Intent(context, FloatingOverlayService::class.java))
+                                            }
+                                        }
+                                    } else {
+                                        context.startService(Intent(context, FloatingOverlayService::class.java).setAction(FloatingOverlayService.ACTION_STOP))
+                                    }
+                                }
+                            )
                         }
                     }
 
@@ -599,10 +732,16 @@ fun HomeScreen(
                         }
                         IconButton(onClick = {
                             scope.launch {
-                                details = netEngine.collectDetails(includeExternalIp = true)
-                                val (list, ts) = DowndetectorEngine.fetchLiveServices(ddRegion)
-                                ddServices = list
-                                ddUpdatedAt = ts
+                                val snap = netEngine.collectDetails(includeExternalIp = true)
+                                if (snap.externalIpv4 != "N/A") cachedExtV4 = snap.externalIpv4
+                                if (snap.externalIpv6 != "N/A") cachedExtV6 = snap.externalIpv6
+                                details = snap
+                                ddLoading = true
+                                val ddSnap = DowndetectorEngine.fetchLiveSnapshot(ddRegion)
+                                ddServices = ddSnap.services
+                                ddUpdatedAt = ddSnap.updatedAt
+                                ddAlertCount = ddSnap.activeAlertCount
+                                ddLoading = false
                             }
                         }) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh))
@@ -624,7 +763,6 @@ fun HomeScreen(
                     .padding(padding)
                     .padding(horizontal = 14.dp)
             ) {
-                // Clean 3-pill segmented tab strip
                 HomeSegmentedTabs(
                     tabs = listOf(
                         stringResource(R.string.home_tab_overview),
@@ -640,6 +778,7 @@ fun HomeScreen(
                 when (selectedTab) {
                     0 -> OverviewTabContent(
                         details = details,
+                        liveWifiRssi = liveWifiRssi,
                         gatewayMs = gatewayMs,
                         googleMs = googleMs,
                         metaMs = metaMs,
@@ -647,6 +786,8 @@ fun HomeScreen(
                         ddRegion = ddRegion,
                         ddServices = ddServices,
                         ddUpdatedAt = ddUpdatedAt,
+                        ddAlertCount = ddAlertCount,
+                        ddLoading = ddLoading,
                         onSelectRegion = { ddRegion = it },
                         onSelectService = { selectedService = it },
                         onNavigate = onNavigate
@@ -656,8 +797,12 @@ fun HomeScreen(
                         onRefreshExtIp = { isV6 ->
                             scope.launch {
                                 val ip = netEngine.fetchExternalIp(isV6)
-                                details = details?.let { d ->
-                                    if (isV6) d.copy(externalIpv6 = ip) else d.copy(externalIpv4 = ip)
+                                if (isV6) {
+                                    cachedExtV6 = ip
+                                    details = details?.copy(externalIpv6 = ip)
+                                } else {
+                                    cachedExtV4 = ip
+                                    details = details?.copy(externalIpv4 = ip)
                                 }
                             }
                         },
@@ -668,8 +813,16 @@ fun HomeScreen(
                         region = ddRegion,
                         services = ddServices,
                         updatedAt = ddUpdatedAt,
+                        alertCount = ddAlertCount,
+                        loading = ddLoading,
                         onSelectRegion = { ddRegion = it },
-                        onSelectService = { selectedService = it }
+                        onSelectService = { selectedService = it },
+                        onOpenOfficialSite = {
+                            val site = if (ddRegion == DowndetectorRegion.BRASIL) "https://downdetector.com.br/" else "https://downdetector.com/"
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(site)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
                     )
                 }
             }
@@ -718,6 +871,7 @@ private fun HomeSegmentedTabs(
 @Composable
 private fun OverviewTabContent(
     details: FullNetworkDetails?,
+    liveWifiRssi: Int,
     gatewayMs: Double?,
     googleMs: Double?,
     metaMs: Double?,
@@ -725,6 +879,8 @@ private fun OverviewTabContent(
     ddRegion: DowndetectorRegion,
     ddServices: List<DowndetectorService>,
     ddUpdatedAt: String,
+    ddAlertCount: Int,
+    ddLoading: Boolean,
     onSelectRegion: (DowndetectorRegion) -> Unit,
     onSelectService: (DowndetectorService) -> Unit,
     onNavigate: (String) -> Unit
@@ -734,27 +890,21 @@ private fun OverviewTabContent(
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Hero Wi-Fi Card (clean, creative ring + telemetry)
+        // 1. Hero Wi-Fi Card (fluid 60fps animated ring + live RSSI)
         item {
-            WifiHeroCard(details = details, onClick = { onNavigate("wifi_analyze") })
+            WifiHeroCard(details = details, liveRssi = liveWifiRssi, onClick = { onNavigate("wifi_analyze") })
         }
 
-        // 2. Redes Móveis (SIM 1 & SIM 2 side by side)
+        // 2. Redes Móveis (cleanly shows SIM 1 or SIM 1 & SIM 2 side by side)
         item {
             val sims = details?.cellularSims.orEmpty()
-            val sim1 = sims.getOrNull(0)
-            val sim2 = sims.getOrNull(1)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CellularCompactCard(
-                    slotNum = 1,
-                    sim = sim1,
-                    modifier = Modifier.weight(1f)
-                )
-                CellularCompactCard(
-                    slotNum = 2,
-                    sim = sim2,
-                    modifier = Modifier.weight(1f)
-                )
+            if (sims.size >= 2) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CellularCompactCard(slotNum = 1, sim = sims[0], modifier = Modifier.weight(1f))
+                    CellularCompactCard(slotNum = 2, sim = sims[1], modifier = Modifier.weight(1f))
+                }
+            } else {
+                CellularCompactCard(slotNum = 1, sim = sims.firstOrNull(), modifier = Modifier.fillMaxWidth())
             }
         }
 
@@ -769,24 +919,26 @@ private fun OverviewTabContent(
             )
         }
 
-        // 4. Atalhos Rápidos (5 minimal creative buttons)
+        // 4. Atalhos Rápidos (Web opens tab 1, Video opens tab 0!)
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickActionChip(Icons.Default.Speed, stringResource(R.string.quick_speed), Modifier.weight(1f)) { onNavigate("speed_test") }
                 QuickActionChip(Icons.Default.Computer, stringResource(R.string.quick_lan), Modifier.weight(1f)) { onNavigate("lan_scan") }
-                QuickActionChip(Icons.Default.Language, stringResource(R.string.quick_web), Modifier.weight(1f)) { onNavigate("web_video_test") }
+                QuickActionChip(Icons.Default.Language, stringResource(R.string.quick_web), Modifier.weight(1f)) { onNavigate("web_video_test/1") }
                 QuickActionChip(Icons.Default.Route, stringResource(R.string.quick_trace), Modifier.weight(1f)) { onNavigate("traceroute") }
-                QuickActionChip(Icons.Default.PlayCircle, stringResource(R.string.quick_video), Modifier.weight(1f)) { onNavigate("web_video_test") }
+                QuickActionChip(Icons.Default.PlayCircle, stringResource(R.string.quick_video), Modifier.weight(1f)) { onNavigate("web_video_test/0") }
             }
         }
 
-        // 5. Downdetector 4x2 com rolagem vertical (2 linhas de 4 blocos visíveis)
+        // 5. Downdetector REAL-TIME 4x2 com rolagem vertical (2 linhas de 4 blocos visíveis)
         item {
             DowndetectorSection4x2(
                 region = ddRegion,
                 services = ddServices,
                 updatedAt = ddUpdatedAt,
-                gridHeightDp = 176,
+                alertCount = ddAlertCount,
+                loading = ddLoading,
+                gridHeightDp = 186,
                 onSelectRegion = onSelectRegion,
                 onSelectService = onSelectService
             )
@@ -795,8 +947,9 @@ private fun OverviewTabContent(
 }
 
 @Composable
-private fun WifiHeroCard(details: FullNetworkDetails?, onClick: () -> Unit) {
-    val rssi = details?.wifiRssi ?: -100
+private fun WifiHeroCard(details: FullNetworkDetails?, liveRssi: Int, onClick: () -> Unit) {
+    val rssi = if (liveRssi in -115..-15) liveRssi else (details?.wifiRssi ?: -127)
+    val connected = rssi in -115..-15
     val ssid = details?.wifiSsid?.takeIf { it != "N/A" && it != "<unknown ssid>" } ?: stringResource(R.string.wifi_disconnected)
     val freq = details?.wifiFreqMhz ?: 0
     val band = when {
@@ -809,12 +962,25 @@ private fun WifiHeroCard(details: FullNetworkDetails?, onClick: () -> Unit) {
     val ch = details?.wifiChannel ?: 0
     val speed = details?.wifiLinkDownMbps ?: 0
     val ip = details?.wifiInterface?.ipv4?.takeIf { it != "N/A" } ?: "--"
-    val progress = ((rssi + 100f) / 70f).coerceIn(0.05f, 1f)
-    val ringColor = when {
+
+    val targetProgress = if (connected) ((rssi + 100f) / 70f).coerceIn(0.06f, 1f) else 0.04f
+    val smoothProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        label = "home_wifi_ring"
+    )
+    val smoothDbm by animateFloatAsState(
+        targetValue = if (connected) rssi.toFloat() else -100f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow),
+        label = "home_wifi_dbm"
+    )
+    val targetRingColor = when {
+        !connected -> MaterialTheme.colorScheme.onSurfaceVariant
         rssi >= -55 -> StatusGreen
         rssi >= -72 -> StatusAmber
         else -> StatusRed
     }
+    val ringColor by animateColorAsState(targetValue = targetRingColor, animationSpec = tween(350), label = "home_wifi_color")
     val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
 
     Row(
@@ -844,7 +1010,7 @@ private fun WifiHeroCard(details: FullNetworkDetails?, onClick: () -> Unit) {
                 drawArc(
                     color = ringColor,
                     startAngle = -90f,
-                    sweepAngle = 360f * progress,
+                    sweepAngle = 360f * smoothProgress,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = Size(size.width - stroke, size.height - stroke),
@@ -853,7 +1019,7 @@ private fun WifiHeroCard(details: FullNetworkDetails?, onClick: () -> Unit) {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = if (rssi > -100) "$rssi" else "--",
+                    text = if (connected) "${smoothDbm.roundToInt()}" else "--",
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 15.sp,
@@ -900,9 +1066,14 @@ private fun WifiHeroCard(details: FullNetworkDetails?, onClick: () -> Unit) {
 
 @Composable
 private fun CellularCompactCard(slotNum: Int, sim: CellularSimInfo?, modifier: Modifier = Modifier) {
-    val dbm = sim?.signalDbm ?: -120
-    val hasSignal = sim != null && dbm > -130 && dbm < 0
-    val frac = if (hasSignal) ((dbm + 125f) / 60f).coerceIn(0.08f, 1f) else 0f
+    val dbm = sim?.signalDbm ?: Int.MIN_VALUE
+    val hasSignal = sim != null && dbm in -145..-30
+    val targetFrac = if (hasSignal) ((dbm + 125f) / 60f).coerceIn(0.08f, 1f) else 0f
+    val smoothFrac by animateFloatAsState(
+        targetValue = targetFrac,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+        label = "cell_bar_$slotNum"
+    )
     val color = when {
         !hasSignal -> MaterialTheme.colorScheme.onSurfaceVariant
         dbm >= -85 -> StatusGreen
@@ -960,7 +1131,7 @@ private fun CellularCompactCard(slotNum: Int, sim: CellularSimInfo?, modifier: M
             )
         }
         LinearProgressIndicator(
-            progress = { frac },
+            progress = { smoothFrac },
             color = color,
             trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
             modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
@@ -1060,10 +1231,20 @@ private fun DowndetectorSection4x2(
     region: DowndetectorRegion,
     services: List<DowndetectorService>,
     updatedAt: String,
+    alertCount: Int,
+    loading: Boolean,
     gridHeightDp: Int,
     onSelectRegion: (DowndetectorRegion) -> Unit,
     onSelectService: (DowndetectorService) -> Unit
 ) {
+    val pulse = rememberInfiniteTransition(label = "dd_live_pulse")
+    val liveAlpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dd_alpha"
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1073,12 +1254,17 @@ private fun DowndetectorSection4x2(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Downdetector", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                 Box(
-                    modifier = Modifier.size(16.dp).clip(CircleShape).background(StatusRed),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
-                }
-                Text("● $updatedAt", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background((if (alertCount > 0) StatusRed else StatusGreen).copy(alpha = liveAlpha))
+                )
+                Text(
+                    text = if (alertCount > 0) stringResource(R.string.dd_live_alerts_count, alertCount, updatedAt) else "● $updatedAt",
+                    fontSize = 10.5.sp,
+                    color = if (alertCount > 0) StatusAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (alertCount > 0) FontWeight.Bold else FontWeight.Normal
+                )
             }
 
             // Brasil | Global switcher
@@ -1102,7 +1288,11 @@ private fun DowndetectorSection4x2(
             }
         }
 
-        // Strict 4-column x 2 visible rows vertical scroll grid
+        if (loading && services.isEmpty()) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
+        }
+
+        // Strict 4-column x 2 visible rows vertical scroll grid dynamically sorted by LIVE real-time alerts
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.fillMaxWidth().height(gridHeightDp.dp),
@@ -1115,23 +1305,60 @@ private fun DowndetectorSection4x2(
                     svc.statusLevel == 1 -> StatusAmber
                     else -> MaterialTheme.colorScheme.primary
                 }
+                val borderColor = when {
+                    svc.statusLevel >= 2 -> StatusRed.copy(alpha = 0.85f)
+                    svc.statusLevel == 1 -> StatusAmber.copy(alpha = 0.70f)
+                    else -> MaterialTheme.colorScheme.outline
+                }
                 Column(
                     modifier = Modifier
-                        .height(82.dp)
+                        .height(86.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                        .border(if (svc.statusLevel > 0) 1.3.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
                         .clickable { onSelectService(svc) }
                         .padding(7.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = svc.name,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = svc.name,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (svc.statusLevel > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(sparkColor.copy(alpha = liveAlpha))
+                            )
+                        }
+                    }
+                    if (svc.ageLabel.isNotBlank()) {
+                        Text(
+                            text = svc.ageLabel,
+                            fontSize = 8.sp,
+                            color = sparkColor,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    } else if (svc.latencyMs != null) {
+                        Text(
+                            text = "${svc.latencyMs}ms",
+                            fontSize = 8.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1139,14 +1366,14 @@ private fun DowndetectorSection4x2(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(5.dp))
                                 .background(Color(svc.badgeColorHex)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(svc.shortCode, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 9.sp)
+                            Text(svc.shortCode, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 8.5.sp)
                         }
-                        SparklineCanvas(
+                        SparklineChart(
                             points = svc.points,
                             lineColor = sparkColor,
                             modifier = Modifier.weight(1f).height(24.dp)
@@ -1177,44 +1404,34 @@ private fun RegionChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SparklineCanvas(
-    points: List<Float>,
-    lineColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        if (points.size < 2) return@Canvas
-        val path = Path()
-        val stepX = size.width / (points.size - 1).coerceAtLeast(1)
-        points.forEachIndexed { idx, v ->
-            val x = idx * stepX
-            val y = size.height * (1f - v.coerceIn(0.05f, 0.95f))
-            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(path, color = lineColor, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round))
-        val lastX = (points.size - 1) * stepX
-        val lastY = size.height * (1f - points.last().coerceIn(0.05f, 0.95f))
-        drawCircle(color = lineColor, radius = 2.6.dp.toPx(), center = Offset(lastX, lastY))
-    }
-}
-
-@Composable
 private fun DowndetectorFullTab(
     region: DowndetectorRegion,
     services: List<DowndetectorService>,
     updatedAt: String,
+    alertCount: Int,
+    loading: Boolean,
     onSelectRegion: (DowndetectorRegion) -> Unit,
-    onSelectService: (DowndetectorService) -> Unit
+    onSelectService: (DowndetectorService) -> Unit,
+    onOpenOfficialSite: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DowndetectorSection4x2(
             region = region,
             services = services,
             updatedAt = updatedAt,
-            gridHeightDp = 520,
+            alertCount = alertCount,
+            loading = loading,
+            gridHeightDp = 460,
             onSelectRegion = onSelectRegion,
             onSelectService = onSelectService
         )
+        OutlinedButton(
+            onClick = onOpenOfficialSite,
+            colors = traceXOutlinedButtonColors(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.dd_open_official))
+        }
     }
 }
 
@@ -1304,7 +1521,10 @@ private fun NetworkInfoTabContent(
                 DetailRow(stringResource(R.string.net_network_type), sim?.networkType ?: "N/A")
                 DetailRow("SIM State / Data", "${sim?.simState ?: "N/A"} / ${sim?.dataState ?: "N/A"}")
                 DetailRow("MCC/MNC", sim?.netMccMnc ?: "N/A")
-                DetailRow(stringResource(R.string.net_signal), if (sim != null) "${sim.signalDbm} dBm" else "N/A")
+                DetailRow(
+                    stringResource(R.string.net_signal),
+                    if (sim != null && sim.signalDbm in -145..-30) "${sim.signalDbm} dBm" else "N/A"
+                )
                 ActionableIpRow("IPv4", d?.cellInterface?.ipv4 ?: "N/A", onNavigate)
             }
         }

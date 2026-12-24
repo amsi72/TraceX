@@ -91,14 +91,18 @@ object ToolsEngine {
                     emit("Falha ao iniciar /system/bin/ping.")
                     return@flow
                 }
-                BufferedReader(InputStreamReader(proc.inputStream)).use { br ->
-                    var line = br.readLine()
-                    while (line != null) {
-                        emit(line)
-                        line = br.readLine()
+                try {
+                    BufferedReader(InputStreamReader(proc.inputStream)).use { br ->
+                        var line = br.readLine()
+                        while (line != null) {
+                            emit(line)
+                            line = br.readLine()
+                        }
                     }
+                    proc.waitFor()
+                } finally {
+                    runCatching { proc.destroy() }
                 }
-                proc.waitFor()
             }
             "TCP" -> {
                 emit("TCP Ping para $cleanHost:$port ($count pacotes)")
@@ -152,12 +156,16 @@ object ToolsEngine {
             val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", clean)
                 .redirectErrorStream(true)
                 .start()
-            val out = proc.inputStream.bufferedReader().readText()
-            val exit = proc.waitFor()
-            if (exit == 0) {
-                rttRegex.find(out)?.groupValues?.get(1)?.toDoubleOrNull()
-                    ?: ((System.nanoTime() - t0) / 1_000_000.0)
-            } else null
+            try {
+                val out = proc.inputStream.bufferedReader().readText()
+                val exit = proc.waitFor()
+                if (exit == 0) {
+                    rttRegex.find(out)?.groupValues?.get(1)?.toDoubleOrNull()
+                        ?: ((System.nanoTime() - t0) / 1_000_000.0)
+                } else null
+            } finally {
+                runCatching { proc.destroy() }
+            }
         }.getOrNull()
         if (icmpMs != null) return@withContext icmpMs
 
@@ -189,8 +197,13 @@ object ToolsEngine {
                     .redirectErrorStream(true)
                     .start()
             }.getOrNull() ?: break
-            val output = proc.inputStream.bufferedReader().readText()
-            proc.waitFor()
+            val output = try {
+                val text = proc.inputStream.bufferedReader().readText()
+                proc.waitFor()
+                text
+            } finally {
+                runCatching { proc.destroy() }
+            }
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
 
             val lines = output.lines()
@@ -216,7 +229,6 @@ object ToolsEngine {
             if (hopIp == "*") {
                 consecutiveTimeouts++
                 if (consecutiveTimeouts >= 5) {
-                    // Emit final reachable target probe if intermediate hops block ICMP TTL exceeded
                     val directMs = singlePingMs(targetIp)
                     if (directMs != null) {
                         val destGeo = if (!isPrivateIp(targetIp)) lookupIpGeo(targetIp) else null
@@ -228,6 +240,40 @@ object ToolsEngine {
             } else {
                 consecutiveTimeouts = 0
             }
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun scanPortsFlow(host: String, ports: List<Int>, timeoutMs: Int = 300): Flow<Pair<Float, List<PortScanResult>>> = flow {
+        val clean = host.trim()
+        if (clean.isBlank() || ports.isEmpty()) {
+            emit(1f to emptyList())
+            return@flow
+        }
+        val sem = Semaphore(48)
+        val serviceMap = commonPorts.toMap()
+        val found = mutableListOf<PortScanResult>()
+        var done = 0
+        val total = ports.size.coerceAtLeast(1)
+        emit(0f to emptyList())
+        ports.chunked(32).forEach { chunk ->
+            val hits = coroutineScope {
+                chunk.map { port ->
+                    async {
+                        sem.withPermit {
+                            val open = runCatching {
+                                Socket().use { s ->
+                                    s.connect(InetSocketAddress(clean, port), timeoutMs)
+                                    true
+                                }
+                            }.getOrDefault(false)
+                            if (open) PortScanResult(port = port, service = serviceMap[port] ?: "TCP/$port", isOpen = true) else null
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            done += chunk.size
+            found.addAll(hits)
+            emit((done.toFloat() / total).coerceIn(0f, 1f) to found.sortedBy { it.port })
         }
     }.flowOn(Dispatchers.IO)
 

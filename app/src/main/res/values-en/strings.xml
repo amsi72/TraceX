@@ -82,7 +82,7 @@
     <string name="about_auto_update">Automatic check</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_changelog_title">Version History</string>
-    <string name="about_changelog">v1.2\n- Real HD video player (MediaPlayer + TextureView) in Video Streaming with real Playback (ms), Buffer (ms), resolution &amp; Mbps telemetry + real WebView preview in Web Test\n- Redesigned glowing animated Speedometer without overlapping digits + fixed Ping/Jitter &amp; Upload engine + Hourly Statistics chart\n- Ultra-smooth spring-animated Wi-Fi analog needle (450 ms), expandable interactive Channels with 14 animated blocks, and Filter/Sort dialogs\n- Fixed Whois (HTTPS RDAP fallback), IP Lookup (HTTPS ipwho.is), Web Crawler, DNS Reputation, Port Scanner (auto-gateway) &amp; iPerf3 (public presets + live chart)\n- Quick tool search (🔍) in top bar and direct in-app updates\n\nv1.1\n- Clean redesigned UI with hamburger drawer, realistic adaptive icon, 4x2 Brazil + Global Downdetector &amp; mandatory LAN MAC</string>
+    <string name="about_changelog">v1.3 — Real-time live Downdetector (live alerts, official Statuspage APIs &amp; HTTP probes); fluid 60fps Bezier charts and animated radar; Bluetooth/BLE scanner, offline Indoor Coverage, Floating Monitor, Home Widget, Share IP/URL to TraceX, functional DNS Changer VPN, plus fixes across App Usage, FTP, SSH, Telnet, Bonjour, UPnP, iPerf3, Video, and Dual-SIM.\nv1.2 — Real HD video player, redesigned speedometer, stabilized Upload/Ping, smooth analog needle, animated channels, and quick search.\nv1.1 — Clean hamburger menu UI, realistic adaptive icon, direct in-app updates, and mandatory MAC display in LAN Scanner.</string>
     <string name="about_made_with">Made with ❤️ for the community by</string>
     <string name="about_copyright">© 2026 Amsi72.</string>
     <string name="about_rights">All rights reserved.</string>
@@ -389,6 +389,37 @@
     <string name="wifi_sort_none">No sorting</string>
     <string name="wifi_sort_open">Open / known</string>
     <string name="port_range">Port range</string>
+
+    <string name="bonjour_listening">Listening for mDNS/Bonjour services on local network...</string>
+    <string name="bt_enable_prompt">Enable Bluetooth in settings</string>
+    <string name="bt_scanning_count">Scanning BLE/Bluetooth (%1$d found)</string>
+    <string name="coverage_indoor_title">Indoor Mapping (100% offline)</string>
+    <string name="coverage_live_title">Signal Over Time</string>
+    <string name="coverage_mark_spot">Mark current room / spot</string>
+    <string name="coverage_room_hint">Room or spot name (e.g. Living Room)</string>
+    <string name="dd_live_alerts_count">%1$d live alerts • %2$s</string>
+    <string name="dd_source_label">Real-time source</string>
+    <string name="discovery_none_found">No UPnP devices responded on this network.</string>
+    <string name="docs_guide_body">• Wi-Fi Analyzer: 2.4/5/6 GHz radar, real-time channels, stability, and analog meter.\n• Coverage &amp; Indoor: record Wi-Fi and cellular signal per room 100% offline with CSV export.\n• Discovery: UPnP, Bonjour/mDNS, and Bluetooth/BLE with distance estimate.\n• LAN Scanner: mandatory MAC display, saved history, and CIDR scan.\n• DNS Changer VPN: local UDP/53 forwarder without routing regular traffic.\n• Floating Monitor &amp; Widget: track live dBm and KB/s outside the app.\n• Share: send any IP or URL from another app directly into TraceX.</string>
+    <string name="docs_guide_title">Tools Guide</string>
+    <string name="drawer_sub_bluetooth">Nearby BLE and paired devices with RSSI</string>
+    <string name="drawer_sub_coverage">Offline signal timeline and indoor map</string>
+    <string name="drawer_sub_docs">Quick tools reference guide</string>
+    <string name="drawer_sub_favorites">Saved hosts with quick actions</string>
+    <string name="overlay_notif_active">Floating network monitor active</string>
+    <string name="overlay_toggle_desc">Show draggable floating pill with Wi-Fi dBm and ↓/↑ KB/s over other apps</string>
+    <string name="perm_bt_desc">Required to discover nearby Bluetooth and BLE devices with live RSSI.</string>
+    <string name="perm_bt_title">Bluetooth / BLE</string>
+    <string name="perm_overlay_desc">Required to display the floating signal and throughput monitor over other apps.</string>
+    <string name="perm_overlay_title">Floating Window (Overlay)</string>
+    <string name="router_ssl_continue">Continue (Local LAN)</string>
+    <string name="router_ssl_msg">This router uses a self-signed HTTPS certificate on the local network. Continue?</string>
+    <string name="router_ssl_title">Local Router Certificate</string>
+    <string name="shared_host_title">Shared Host</string>
+    <string name="tool_bluetooth_ble">Bluetooth / BLE</string>
+    <string name="tool_coverage_indoor">Coverage &amp; Indoor</string>
+    <string name="tool_floating_overlay">Floating Monitor</string>
+    <string name="widget_wifi_label">TraceX Live Wi-Fi</string>
 </resources>
 
 

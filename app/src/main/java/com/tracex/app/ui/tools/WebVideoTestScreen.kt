@@ -5,13 +5,11 @@ import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.TrafficStats
-import android.os.Process
 import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,9 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +70,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tracex.app.R
 import com.tracex.app.engine.WebTestResult
 import com.tracex.app.engine.WebVideoTestEngine
+import com.tracex.app.ui.components.SparklineChart
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
@@ -96,13 +92,17 @@ private val videoSampleStreams = listOf(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebVideoTestScreen(onBack: () -> Unit) {
+fun WebVideoTestScreen(
+    onBack: () -> Unit,
+    initialTab: Int = 0
+) {
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) } // 0 = Video, 1 = Web
+    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) } // 0 = Video, 1 = Web
 
     // Real MediaPlayer + TextureView state
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var videoSurface by remember { mutableStateOf<Surface?>(null) }
+    var pendingAutoStart by remember { mutableStateOf(false) }
     var isVideoTesting by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(true) }
@@ -115,13 +115,14 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
     var currentBitrateMbps by remember { mutableStateOf(0.0) }
     var playbackFraction by remember { mutableFloatStateOf(0f) }
     var videoError by remember { mutableStateOf<String?>(null) }
-    val spikeHistory = remember { mutableStateListOf<Float>().apply { repeat(20) { add(0.06f) } } }
+    val spikeHistory = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.08f) } } }
 
     // Web state
     var webUrl by remember { mutableStateOf("") }
     var webRunning by remember { mutableStateOf(false) }
     var lastWeb by remember { mutableStateOf<WebTestResult?>(null) }
     var loadedPreviewUrl by remember { mutableStateOf<String?>(null) }
+    var lastRequestedWebUrl by remember { mutableStateOf<String?>(null) }
     val webHistory = remember { mutableStateListOf<WebTestResult>() }
 
     fun releasePlayer() {
@@ -137,9 +138,11 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
         releasePlayer()
         val surf = videoSurface
         if (surf == null) {
-            videoError = "Superfície de vídeo inicializando... toque novamente."
+            pendingAutoStart = true
+            isBuffering = true
             return
         }
+        pendingAutoStart = false
         videoError = null
         isVideoTesting = true
         isBuffering = true
@@ -149,7 +152,7 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
         playbackFraction = 0f
         currentBitrateMbps = 0.0
         spikeHistory.clear()
-        repeat(20) { spikeHistory.add(0.06f) }
+        repeat(24) { spikeHistory.add(0.08f) }
 
         val tPrepareStart = SystemClock.elapsedRealtime()
         val url = videoSampleStreams[mirrorIdx % videoSampleStreams.size]
@@ -221,24 +224,29 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
         }
     }
 
-    // Live bitrate & playback progress sampler while MediaPlayer is active
+    LaunchedEffect(videoSurface, pendingAutoStart) {
+        if (videoSurface != null && pendingAutoStart) {
+            startRealVideoTest(streamIndex)
+        }
+    }
+
+    // Use total device RX bytes delta because MediaPlayer streams inside Android's mediaserver UID!
     LaunchedEffect(isVideoTesting) {
         if (!isVideoTesting) return@LaunchedEffect
-        val uid = Process.myUid()
-        var prevRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+        var prevRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
         var prevTime = SystemClock.elapsedRealtime()
         while (isActive && isVideoTesting) {
-            delay(350L)
-            val nowRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+            delay(320L)
+            val nowRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
             val nowTime = SystemClock.elapsedRealtime()
             val dtSec = ((nowTime - prevTime) / 1000.0).coerceAtLeast(0.1)
             val deltaBytes = (nowRx - prevRx).coerceAtLeast(0L)
             val instMbps = (deltaBytes * 8.0) / (dtSec * 1_000_000.0)
             if (instMbps > 0.05) {
-                currentBitrateMbps = if (currentBitrateMbps == 0.0) instMbps else (currentBitrateMbps * 0.55 + instMbps * 0.45)
+                currentBitrateMbps = if (currentBitrateMbps == 0.0) instMbps else (currentBitrateMbps * 0.52 + instMbps * 0.48)
             }
-            val spike = if (isBuffering) 0.92f else (instMbps.toFloat() / 25f).coerceIn(0.08f, 0.85f)
-            if (spikeHistory.size >= 20) spikeHistory.removeAt(0)
+            val spike = if (isBuffering) 0.90f else (instMbps.toFloat() / 20f).coerceIn(0.10f, 0.88f)
+            if (spikeHistory.size >= 24) spikeHistory.removeAt(0)
             spikeHistory.add(spike)
 
             runCatching {
@@ -325,7 +333,6 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                     }
 
                     item {
-                        // REAL VIDEO PLAYER SURFACE (TextureView + MediaPlayer, clips cleanly to rounded corners!)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -359,7 +366,6 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                                 modifier = Modifier.fillMaxSize()
                             )
 
-                            // Top-right Resolution Badge + Audio toggle
                             Row(
                                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -394,7 +400,7 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                                 )
                             }
 
-                            if (!isVideoTesting) {
+                            if (!isVideoTesting && !isBuffering) {
                                 Box(
                                     modifier = Modifier
                                         .size(58.dp)
@@ -442,37 +448,15 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
 
                     item {
                         SectionCard(stringResource(R.string.wv_spike_chart)) {
-                            val lineColor = MaterialTheme.colorScheme.primary
-                            Canvas(
+                            SparklineChart(
+                                points = spikeHistory.toList(),
+                                lineColor = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(74.dp)
+                                    .height(78.dp)
                                     .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
                                     .padding(6.dp)
-                            ) {
-                                val pts = spikeHistory.toList()
-                                if (pts.size >= 2) {
-                                    val path = Path()
-                                    val fill = Path()
-                                    val step = size.width / (pts.size - 1)
-                                    pts.forEachIndexed { i, v ->
-                                        val x = i * step
-                                        val y = size.height * (1f - v.coerceIn(0.05f, 0.95f))
-                                        if (i == 0) {
-                                            path.moveTo(x, y)
-                                            fill.moveTo(x, size.height)
-                                            fill.lineTo(x, y)
-                                        } else {
-                                            path.lineTo(x, y)
-                                            fill.lineTo(x, y)
-                                        }
-                                    }
-                                    fill.lineTo(size.width, size.height)
-                                    fill.close()
-                                    drawPath(fill, brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)))
-                                    drawPath(path, color = lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                                }
-                            }
+                            )
                             if (isVideoTesting || playbackFraction > 0f) {
                                 Spacer(Modifier.height(6.dp))
                                 LinearProgressIndicator(
@@ -578,8 +562,12 @@ fun WebVideoTestScreen(onBack: () -> Unit) {
                                     },
                                     update = { wv ->
                                         val target = loadedPreviewUrl!!
-                                        if (wv.url != target) wv.loadUrl(target)
+                                        if (lastRequestedWebUrl != target) {
+                                            lastRequestedWebUrl = target
+                                            wv.loadUrl(target)
+                                        }
                                     },
+                                    onRelease = { it.destroy() },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

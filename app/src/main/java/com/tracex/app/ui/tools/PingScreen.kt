@@ -75,6 +75,7 @@ fun PingScreen(onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) } // 0 = Teste, 1 = Histórico, 2 = Estatísticas
     var host by remember { mutableStateOf(TargetHostHolder.consume("google.com")) }
     var proto by remember { mutableStateOf("ICMP") }
+    var tcpPort by remember { mutableStateOf("443") }
     var resolvedMeta by remember { mutableStateOf("") }
     var countryFlag by remember { mutableStateOf("🌐") }
 
@@ -126,14 +127,26 @@ fun PingScreen(onBack: () -> Unit) {
             }
 
             if (tab == 0) {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text(stringResource(R.string.host_or_ip)) },
-                    singleLine = true,
-                    colors = traceXOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it },
+                        label = { Text(stringResource(R.string.host_or_ip)) },
+                        singleLine = true,
+                        colors = traceXOutlinedTextFieldColors(),
+                        modifier = Modifier.weight(2.2f)
+                    )
+                    if (proto == "TCP") {
+                        OutlinedTextField(
+                            value = tcpPort,
+                            onValueChange = { tcpPort = it },
+                            label = { Text(stringResource(R.string.remote_port)) },
+                            singleLine = true,
+                            colors = traceXOutlinedTextFieldColors(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("ICMP", "TCP", "HTTP", "HTTPS").forEach { p ->
                         FilterChip(
@@ -155,6 +168,7 @@ fun PingScreen(onBack: () -> Unit) {
                             resolvedMeta = ""
                             countryFlag = "🌐"
                             val target = host.trim()
+                            val pNum = tcpPort.toIntOrNull()?.coerceIn(1, 65535) ?: 443
                             job = scope.launch {
                                 launch {
                                     ToolsEngine.lookupIpGeo(target)?.let { geo ->
@@ -163,7 +177,7 @@ fun PingScreen(onBack: () -> Unit) {
                                     }
                                 }
                                 var sent = 0
-                                ToolsEngine.pingFlow(host = target, protocol = proto, count = 8).collect { line ->
+                                ToolsEngine.pingFlow(host = target, protocol = proto, count = 8, port = pNum).collect { line ->
                                     lines.add(line)
                                     val ms = rttRegex.find(line)?.groupValues?.get(1)?.toDoubleOrNull()
                                         ?: Regex("""tempo=([0-9.,]+)""").find(line)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()

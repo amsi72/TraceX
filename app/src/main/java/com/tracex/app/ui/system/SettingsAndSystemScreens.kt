@@ -1,5 +1,8 @@
 package com.tracex.app.ui.system
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -29,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -44,12 +48,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import com.tracex.app.MainActivity
 import com.tracex.app.R
 import com.tracex.app.data.backup.BackupRestoreManager
 import com.tracex.app.data.db.AppDatabase
 import com.tracex.app.data.db.FavoriteHostEntity
 import com.tracex.app.data.db.PinnedShortcutEntity
 import com.tracex.app.data.prefs.SettingsStore
+import com.tracex.app.engine.FloatingOverlayService
+import com.tracex.app.navigation.TargetHostHolder
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.network.DetailRow
 import com.tracex.app.ui.network.SectionCard
@@ -58,6 +69,7 @@ import com.tracex.app.ui.theme.traceXFilterChipColors
 import com.tracex.app.ui.theme.traceXOutlinedButtonColors
 import com.tracex.app.ui.theme.traceXOutlinedTextFieldColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -72,6 +84,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val themeMode by settings.themeMode.collectAsState(initial = AppThemeMode.DARK)
     val lang by settings.languageCode.collectAsState(initial = "pt")
+    val overlayRunning by FloatingOverlayService.isRunningFlow.collectAsState()
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -141,6 +154,50 @@ fun SettingsScreen(
                 }
             }
 
+            SectionCard(stringResource(R.string.tool_floating_overlay)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.overlay_toggle_desc),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = overlayRunning,
+                        colors = traceXSwitchColors(),
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                if (!Settings.canDrawOverlays(context)) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                } else {
+                                    runCatching {
+                                        ContextCompat.startForegroundService(
+                                            context,
+                                            Intent(context, FloatingOverlayService::class.java)
+                                        )
+                                    }
+                                }
+                            } else {
+                                context.startService(
+                                    Intent(context, FloatingOverlayService::class.java).setAction(FloatingOverlayService.ACTION_STOP)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
             SectionCard(stringResource(R.string.menu_backup)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -151,7 +208,7 @@ fun SettingsScreen(
                         Text(stringResource(R.string.backup_export_btn))
                     }
                     OutlinedButton(
-                        onClick = { importLauncher.launch(arrayOf("application/json")) },
+                        onClick = { importLauncher.launch(arrayOf("*/*")) },
                         colors = traceXOutlinedButtonColors(),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -160,6 +217,13 @@ fun SettingsScreen(
                 }
             }
 
+            OutlinedButton(
+                onClick = { onNavigate("favorites") },
+                colors = traceXOutlinedButtonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.menu_favorites))
+            }
             OutlinedButton(
                 onClick = { onNavigate("shortcuts") },
                 colors = traceXOutlinedButtonColors(),
@@ -200,7 +264,10 @@ fun SettingsScreen(
 }
 
 @Composable
-fun FavoriteHostsScreen(onBack: () -> Unit) {
+fun FavoriteHostsScreen(
+    onBack: () -> Unit,
+    onNavigate: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val db = remember { AppDatabase.getInstance(context) }
     val scope = rememberCoroutineScope()
@@ -214,6 +281,7 @@ fun FavoriteHostsScreen(onBack: () -> Unit) {
                 value = label,
                 onValueChange = { label = it },
                 label = { Text(stringResource(R.string.fav_name)) },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -221,6 +289,7 @@ fun FavoriteHostsScreen(onBack: () -> Unit) {
                 value = host,
                 onValueChange = { host = it },
                 label = { Text(stringResource(R.string.host_or_ip)) },
+                singleLine = true,
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -246,6 +315,23 @@ fun FavoriteHostsScreen(onBack: () -> Unit) {
                         }
                     }) {
                         DetailRow(stringResource(R.string.fav_destination), "${item.host}:${item.port}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { TargetHostHolder.set(item.host); onNavigate("ping") },
+                                colors = traceXOutlinedButtonColors(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Ping", fontSize = 11.sp) }
+                            OutlinedButton(
+                                onClick = { TargetHostHolder.set(item.host); onNavigate("port_scan") },
+                                colors = traceXOutlinedButtonColors(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Portas", fontSize = 11.sp) }
+                            OutlinedButton(
+                                onClick = { TargetHostHolder.set(item.host); onNavigate("traceroute") },
+                                colors = traceXOutlinedButtonColors(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Trace", fontSize = 11.sp) }
+                        }
                     }
                 }
             }
@@ -269,17 +355,34 @@ fun ShortcutManagerScreen(
             "lan_scan" to R.string.tool_lan_scanner,
             "speed_test" to R.string.tool_speed_test,
             "ping" to R.string.tool_ping,
-            "visual_ping" to R.string.tool_visual_ping,
             "traceroute" to R.string.tool_traceroute,
             "port_scan" to R.string.tool_port_scanner,
             "dns_tools" to R.string.tool_dns_tools,
+            "coverage_monitor" to R.string.tool_coverage_indoor,
+            "discovery_hub" to R.string.tool_discovery_hub,
+            "web_video_test/0" to R.string.tool_web_video,
             "iperf3" to R.string.tool_iperf3,
             "remote_hub" to R.string.tool_remote_access,
-            "dev_utils" to R.string.tool_dev_utils,
-            "network_details" to R.string.tool_network_details
+            "dev_utils" to R.string.tool_dev_utils
         )
     }
     val pinnedIds = pinned.map { it.toolId }.toSet()
+
+    fun pinLauncherShortcut(route: String, title: String) {
+        if (ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra("route", route)
+            }
+            val info = ShortcutInfoCompat.Builder(context, "tracex_pin_$route")
+                .setShortLabel(title.take(18))
+                .setLongLabel(title)
+                .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+                .setIntent(intent)
+                .build()
+            runCatching { ShortcutManagerCompat.requestPinShortcut(context, info, null) }
+        }
+    }
 
     Scaffold(topBar = { TraceXTopBar(stringResource(R.string.menu_shortcuts), onBack) }) { padding ->
         LazyColumn(
@@ -332,6 +435,7 @@ fun ShortcutManagerScreen(
                                     scope.launch {
                                         dao.upsert(PinnedShortcutEntity(toolId = route, customLabel = title))
                                     }
+                                    pinLauncherShortcut(route, title)
                                 }
                                 .padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -363,6 +467,14 @@ fun DocumentationScreen(onBack: () -> Unit) {
                     text = stringResource(R.string.docs_overview),
                     fontSize = 13.sp,
                     lineHeight = 20.sp
+                )
+            }
+            SectionCard(stringResource(R.string.docs_guide_title)) {
+                Text(
+                    text = stringResource(R.string.docs_guide_body),
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -409,7 +521,8 @@ fun PolicyWebViewScreen(url: String, onBack: () -> Unit) {
                     webViewClient = WebViewClient()
                     loadUrl(url)
                 }
-            }
+            },
+            onRelease = { it.destroy() }
         )
     }
 }

@@ -64,13 +64,23 @@ fun DevToolsScreen(onBack: () -> Unit) {
         if (uri != null) {
             scope.launch {
                 val algs = listOf("MD5", "SHA-1", "SHA-256", "SHA-384", "SHA-512")
+                result = listOf("Calculando hashes...")
                 val out = withContext(Dispatchers.IO) {
-                    algs.map { alg ->
-                        val h = context.contentResolver.openInputStream(uri)?.use { stream ->
-                            DevCryptoEngine.hashStream(stream, alg)
-                        } ?: "Error"
-                        "$alg:\n$h"
-                    }
+                    runCatching {
+                        val digests = algs.map { it to java.security.MessageDigest.getInstance(it) }
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val buf = ByteArray(16 * 1024)
+                            var n = stream.read(buf)
+                            while (n > 0) {
+                                digests.forEach { (_, md) -> md.update(buf, 0, n) }
+                                n = stream.read(buf)
+                            }
+                        } ?: error("Cannot open file")
+                        digests.map { (alg, md) ->
+                            val hex = md.digest().joinToString("") { "%02x".format(it) }
+                            "$alg:\n$hex"
+                        }
+                    }.getOrElse { listOf("Error: ${it.message}") }
                 }
                 result = out
             }

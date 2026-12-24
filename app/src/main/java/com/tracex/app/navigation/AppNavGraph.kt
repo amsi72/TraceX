@@ -7,6 +7,7 @@ import androidx.navigation.compose.rememberNavController
 import com.tracex.app.ui.dev.DevToolsScreen
 import com.tracex.app.ui.home.HomeScreen
 import com.tracex.app.ui.network.BonjourScanScreen
+import com.tracex.app.ui.network.CoverageMonitorScreen
 import com.tracex.app.ui.network.DiscoveryHubScreen
 import com.tracex.app.ui.network.HostIpConverterScreen
 import com.tracex.app.ui.network.IpLookupScreen
@@ -59,9 +60,11 @@ fun AppNavGraph(
             ToolsHubScreen(onBack = back, onNavigate = { nav.navigate(it) })
         }
         composable("wifi_analyze") { WifiAnalyzeScreen(onBack = back) }
+        composable("coverage_monitor") { CoverageMonitorScreen(onBack = back) }
         composable("lan_scan") { LanScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
         composable("subnet_scan") { SubnetScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
-        composable("discovery_hub") { DiscoveryHubScreen(onBack = back) }
+        composable("discovery_hub") { DiscoveryHubScreen(onBack = back, initialTab = 0) }
+        composable("bluetooth_scan") { DiscoveryHubScreen(onBack = back, initialTab = 2) }
         composable("upnp_scan") { UpnpScanScreen(onBack = back) }
         composable("bonjour_scan") { BonjourScanScreen(onBack = back) }
         composable("network_details") {
@@ -80,7 +83,11 @@ fun AppNavGraph(
         composable("port_scan") { PortScanScreen(onBack = back) }
         composable("speed_test") { SpeedTestScreen(onBack = back, initialShowHistory = false) }
         composable("speed_test_history") { SpeedTestScreen(onBack = back, initialShowHistory = true) }
-        composable("web_video_test") { WebVideoTestScreen(onBack = back) }
+        composable("web_video_test") { WebVideoTestScreen(onBack = back, initialTab = 0) }
+        composable("web_video_test/{tab}") { entry ->
+            val tabIdx = entry.arguments?.getString("tab")?.toIntOrNull() ?: 0
+            WebVideoTestScreen(onBack = back, initialTab = tabIdx)
+        }
         composable("dns_tools") { DnsToolsScreen(onBack = back) }
         composable("whois") { WhoisScreen(onBack = back) }
         composable("ip_calc") { IpCalcScreen(onBack = back) }
@@ -89,7 +96,7 @@ fun AppNavGraph(
         composable("net_stats") { NetStatsScreen(onBack = back) }
         composable("remote_hub") { RemoteHubScreen(onBack = back) }
         composable("dev_utils") { DevToolsScreen(onBack = back) }
-        composable("favorites") { FavoriteHostsScreen(onBack = back) }
+        composable("favorites") { FavoriteHostsScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
         composable("shortcuts") { ShortcutManagerScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
         composable("docs") { DocumentationScreen(onBack = back) }
         composable("licenses") { LicensesScreen(onBack = back) }

@@ -3,12 +3,16 @@ package com.tracex.app.engine
 import android.content.Context
 import android.net.wifi.WifiManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 data class UpnpDevice(
@@ -30,25 +34,30 @@ class UpnpEngine(private val context: Context) {
         .build()
 
     suspend fun discover(): List<UpnpDevice> = withContext(Dispatchers.IO) {
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val lock = wm.createMulticastLock("tracex_upnp").apply { setReferenceCounted(true) }
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = runCatching { wm?.createMulticastLock("tracex_upnp")?.apply { setReferenceCounted(true) } }.getOrNull()
         val results = LinkedHashMap<String, UpnpDevice>()
         runCatching {
-            lock.acquire()
-            val query = (
-                "M-SEARCH * HTTP/1.1\r\n" +
-                "HOST: 239.255.255.250:1900\r\n" +
-                "MAN: \"ssdp:discover\"\r\n" +
-                "MX: 2\r\n" +
-                "ST: ssdp:all\r\n\r\n"
-            ).toByteArray(Charsets.UTF_8)
+            lock?.acquire()
+            val queries = listOf("ssdp:all", "upnp:rootdevice").map { st ->
+                (
+                    "M-SEARCH * HTTP/1.1\r\n" +
+                        "HOST: 239.255.255.250:1900\r\n" +
+                        "MAN: \"ssdp:discover\"\r\n" +
+                        "MX: 2\r\n" +
+                        "ST: $st\r\n\r\n"
+                    ).toByteArray(Charsets.UTF_8)
+            }
 
             DatagramSocket().use { socket ->
-                socket.soTimeout = 1500
+                socket.broadcast = true
+                socket.soTimeout = 650
                 val group = InetAddress.getByName("239.255.255.250")
-                socket.send(DatagramPacket(query, query.size, group, 1900))
-                val buf = ByteArray(2048)
-                val end = System.currentTimeMillis() + 2600L
+                queries.forEach { q ->
+                    runCatching { socket.send(DatagramPacket(q, q.size, group, 1900)) }
+                }
+                val buf = ByteArray(4096)
+                val end = System.currentTimeMillis() + 2800L
                 while (System.currentTimeMillis() < end) {
                     val pkt = DatagramPacket(buf, buf.size)
                     try {
@@ -68,16 +77,18 @@ class UpnpEngine(private val context: Context) {
                             server = headers["server"] ?: "UPnP Device",
                             usn = headers["usn"] ?: ""
                         )
+                    } catch (_: SocketTimeoutException) {
+                        // Keep listening until the 2.8s discovery window completes
                     } catch (_: Exception) {
                         break
                     }
                 }
             }
         }
-        runCatching { if (lock.isHeld) lock.release() }
+        runCatching { if (lock?.isHeld == true) lock.release() }
 
-        results.values.map { dev ->
-            enrichFromXml(dev)
+        coroutineScope {
+            results.values.map { dev -> async { enrichFromXml(dev) } }.awaitAll()
         }
     }
 

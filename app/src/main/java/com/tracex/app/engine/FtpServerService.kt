@@ -108,7 +108,7 @@ class FtpServerService : Service() {
                     }
                 }
             }
-            _isRunningFlow.value = false
+            stopServer()
         }
     }
 
@@ -124,7 +124,8 @@ class FtpServerService : Service() {
             } else {
                 File(currentDir, trimmed)
             }.canonicalFile
-            return if (candidate.path.startsWith(rootCanonical.path)) candidate else rootCanonical
+            val boundary = rootCanonical.path + File.separator
+            return if (candidate.path == rootCanonical.path || candidate.path.startsWith(boundary)) candidate else rootCanonical
         }
 
         fun relativePath(dir: File): String {
@@ -169,7 +170,8 @@ class FtpServerService : Service() {
                         }
                         "CDUP" -> {
                             val parent = currentDir.parentFile?.canonicalFile
-                            if (parent != null && parent.path.startsWith(rootCanonical.path)) {
+                            val boundary = rootCanonical.path + File.separator
+                            if (parent != null && (parent.path == rootCanonical.path || parent.path.startsWith(boundary))) {
                                 currentDir = parent
                             }
                             sendLine(writer, "250 Directory changed to ${relativePath(currentDir)}")
@@ -178,7 +180,8 @@ class FtpServerService : Service() {
                             runCatching { pasvServer?.close() }
                             pasvServer = ServerSocket(0)
                             val p = pasvServer!!.localPort
-                            val ipParts = (s.localAddress?.hostAddress ?: activeAddress).split(".")
+                            val localHost = s.localAddress?.hostAddress?.takeIf { it.count { c -> c == '.' } == 3 } ?: activeAddress
+                            val ipParts = localHost.split(".")
                             val h = if (ipParts.size == 4) ipParts.joinToString(",") else "127,0,0,1"
                             sendLine(writer, "227 Entering Passive Mode ($h,${p / 256},${p % 256})")
                         }

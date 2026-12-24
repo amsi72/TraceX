@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class DnsBenchmarkItem(
@@ -26,35 +27,54 @@ object DnsToolsEngine {
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    suspend fun dohLookup(domain: String, type: String = "A", resolverUrl: String = "https://cloudflare-dns.com/dns-query"): List<String> =
-        withContext(Dispatchers.IO) {
-            val clean = domain.trim()
-            if (clean.isBlank()) return@withContext listOf("Invalid domain")
-            runCatching {
-                val url = "$resolverUrl?name=$clean&type=$type"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/dns-json")
-                    .header("User-Agent", "TraceX-Android")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching fallbackSystemDns(clean)
-                    val obj = JSONObject(resp.body?.string().orEmpty())
-                    val ans = obj.optJSONArray("Answer") ?: return@runCatching listOf("No $type record found.")
-                    val rows = mutableListOf<String>()
-                    for (i in 0 until ans.length()) {
-                        val r = ans.getJSONObject(i)
-                        rows.add("${r.optString("name")}  TTL=${r.optInt("TTL")}  ${r.optString("data")}")
-                    }
-                    rows
+    suspend fun dohLookup(
+        domain: String,
+        type: String = "A",
+        resolverUrl: String = "https://cloudflare-dns.com/dns-query"
+    ): List<String> = withContext(Dispatchers.IO) {
+        val clean = domain.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
+        if (clean.isBlank()) return@withContext listOf("Invalid domain")
+        val upperType = type.trim().uppercase()
+        val encodedName = URLEncoder.encode(clean, "UTF-8")
+        val encodedType = URLEncoder.encode(upperType, "UTF-8")
+
+        runCatching {
+            val url = "$resolverUrl?name=$encodedName&type=$encodedType"
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/dns-json")
+                .header("User-Agent", "TraceX-Android/1.3")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@runCatching if (upperType == "A" || upperType == "AAAA") fallbackSystemDns(clean)
+                    else listOf("Error: HTTP ${resp.code}")
                 }
-            }.getOrElse { fallbackSystemDns(clean) }
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                val ans = obj.optJSONArray("Answer") ?: return@runCatching listOf("No $upperType record found.")
+                val rows = mutableListOf<String>()
+                for (i in 0 until ans.length()) {
+                    val r = ans.getJSONObject(i)
+                    rows.add("${r.optString("name")}  TTL=${r.optInt("TTL")}  ${r.optString("data")}")
+                }
+                if (rows.isEmpty()) listOf("No $upperType record found.") else rows
+            }
+        }.getOrElse {
+            if (upperType == "A" || upperType == "AAAA") fallbackSystemDns(clean)
+            else listOf("Error: ${it.localizedMessage ?: "Query failed"}")
         }
+    }
 
     private fun fallbackSystemDns(domain: String): List<String> {
         return runCatching {
             InetAddress.getAllByName(domain).map { it.hostAddress ?: it.toString() }
-        }.getOrDefault(listOf("Failed to resolve $domain"))
+        }.getOrDefault(listOf("Error: Failed to resolve $domain"))
+    }
+
+    private fun isValidAnswerList(res: List<String>): Boolean {
+        return res.isNotEmpty() && res.none {
+            it.startsWith("No ") || it.startsWith("Error:") || it.startsWith("Invalid")
+        }
     }
 
     suspend fun dnsAudit(domain: String): String = withContext(Dispatchers.IO) {
@@ -68,10 +88,11 @@ object DnsToolsEngine {
             types.map { type -> async { type to dohLookup(domain, type) } }.awaitAll()
         }
         results.forEach { (type, res) ->
-            if (type == "NS" && res.none { it.startsWith("No ") }) hasNs = true
-            if (type == "SOA" && res.none { it.startsWith("No ") }) hasSoa = true
-            if (type == "CAA" && res.none { it.startsWith("No ") }) hasCaa = true
-            if (type == "TXT" && res.any { it.contains("v=spf1", ignoreCase = true) }) hasSpf = true
+            val ok = isValidAnswerList(res)
+            if (type == "NS" && ok) hasNs = true
+            if (type == "SOA" && ok) hasSoa = true
+            if (type == "CAA" && ok) hasCaa = true
+            if (type == "TXT" && ok && res.any { it.contains("v=spf1", ignoreCase = true) }) hasSpf = true
             sb.append("[$type]\n")
             res.forEach { sb.append("  • $it\n") }
         }
@@ -87,7 +108,7 @@ object DnsToolsEngine {
     }
 
     suspend fun dmarcLookup(domain: String): List<String> {
-        val clean = domain.trim()
+        val clean = domain.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
         val target = if (clean.startsWith("_dmarc.")) clean else "_dmarc.$clean"
         val raw = dohLookup(target, "TXT")
         val record = raw.firstOrNull { it.contains("v=DMARC1", ignoreCase = true) }
@@ -110,19 +131,19 @@ object DnsToolsEngine {
         if (ip != null && ip.count { it == '.' } == 3) {
             val reversed = ip.split(".").reversed().joinToString(".")
             val rbls = listOf(
-                "Spamhaus ZEN" to "zen.spamhaus.org",
                 "Barracuda" to "b.barracudacentral.org",
                 "SpamCop" to "bl.spamcop.net",
-                "SORBS" to "dnsbl.sorbs.net"
+                "PSBL" to "psbl.surriel.com",
+                "UCEPROTECT L1" to "dnsbl-1.uceprotect.net"
             )
             val checks = coroutineScope {
                 rbls.map { (name, zone) ->
                     async {
-                        val listed = runCatching {
-                            val ans = dohLookup("$reversed.$zone", "A")
-                            ans.any { it.contains("127.0.0.") }
-                        }.getOrDefault(false)
-                        "$name: ${if (listed) "LISTED (Alert)" else "CLEAN (OK)"}"
+                        val resultAddr = runCatching {
+                            InetAddress.getByName("$reversed.$zone").hostAddress
+                        }.getOrNull()
+                        val listed = resultAddr != null && resultAddr.startsWith("127.0.0.")
+                        "$name: ${if (listed) "LISTED ($resultAddr)" else "CLEAN (OK)"}"
                     }
                 }.awaitAll()
             }
@@ -140,8 +161,8 @@ object DnsToolsEngine {
             val resolvers = listOf(
                 "Cloudflare (1.1.1.1)" to "https://cloudflare-dns.com/dns-query",
                 "Google (8.8.8.8)" to "https://dns.google/resolve",
-                "Quad9 (9.9.9.9)" to "https://dns.quad9.net:5053/dns-query",
-                "Alibaba (223.5.5.5)" to "https://dns.alidns.com/resolve"
+                "Alibaba (223.5.5.5)" to "https://dns.alidns.com/resolve",
+                "DNS.SB (185.222.222.222)" to "https://doh.dns.sb/dns-query"
             )
             coroutineScope {
                 resolvers.map { (name, url) ->
