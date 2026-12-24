@@ -214,15 +214,19 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                 "WoL" -> {
                     OutlinedTextField(
                         value = wolMac,
-                        onValueChange = { wolMac = it },
+                        onValueChange = { wolMac = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text(stringResource(R.string.remote_mac)) },
+                        singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = wolBroadcast,
-                        onValueChange = { wolBroadcast = it },
+                        onValueChange = { wolBroadcast = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text(stringResource(R.string.remote_broadcast)) },
+                        singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -242,15 +246,19 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = host,
-                            onValueChange = { host = it },
+                            onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_host)) },
+                            singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(2f)
                         )
                         OutlinedTextField(
                             value = port,
-                            onValueChange = { port = it },
+                            onValueChange = { port = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_port)) },
+                            singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
@@ -260,6 +268,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             value = user,
                             onValueChange = { user = it },
                             label = { Text(stringResource(R.string.remote_user)) },
+                            singleLine = true,
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
@@ -267,6 +276,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             value = pass,
                             onValueChange = { pass = it },
                             label = { Text(stringResource(R.string.remote_pass)) },
+                            singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
@@ -319,15 +329,19 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = host,
-                            onValueChange = { host = it },
+                            onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_host)) },
+                            singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(2f)
                         )
                         OutlinedTextField(
                             value = port,
-                            onValueChange = { port = it },
+                            onValueChange = { port = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_port)) },
+                            singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
@@ -379,15 +393,19 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = host,
-                            onValueChange = { host = it },
+                            onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_host)) },
+                            singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(2f)
                         )
                         OutlinedTextField(
                             value = port,
-                            onValueChange = { port = it },
+                            onValueChange = { port = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_port)) },
+                            singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
@@ -397,6 +415,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             value = user,
                             onValueChange = { user = it },
                             label = { Text(stringResource(R.string.remote_user)) },
+                            singleLine = true,
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
@@ -404,6 +423,7 @@ fun RemoteHubScreen(onBack: () -> Unit) {
                             value = pass,
                             onValueChange = { pass = it },
                             label = { Text(stringResource(R.string.remote_pass)) },
+                            singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)

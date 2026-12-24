@@ -67,9 +67,10 @@ fun TracerouteScreen(onBack: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = host,
-                onValueChange = { host = it },
+                onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text(stringResource(R.string.host_or_ip)) },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )

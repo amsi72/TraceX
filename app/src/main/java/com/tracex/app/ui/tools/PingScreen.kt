@@ -130,18 +130,20 @@ fun PingScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = host,
-                        onValueChange = { host = it },
+                        onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text(stringResource(R.string.host_or_ip)) },
                         singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.weight(2.2f)
                     )
                     if (proto == "TCP") {
                         OutlinedTextField(
                             value = tcpPort,
-                            onValueChange = { tcpPort = it },
+                            onValueChange = { tcpPort = com.tracex.app.ui.components.sanitizeHostInput(it) },
                             label = { Text(stringResource(R.string.remote_port)) },
                             singleLine = true,
+                            keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                             colors = traceXOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )

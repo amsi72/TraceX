@@ -283,9 +283,10 @@ fun IpToolsHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
                 0 -> {
                     OutlinedTextField(
                         value = ipQuery,
-                        onValueChange = { ipQuery = it },
+                        onValueChange = { ipQuery = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text(stringResource(R.string.ip_or_host)) },
                         singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -315,9 +316,10 @@ fun IpToolsHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
                 1 -> {
                     OutlinedTextField(
                         value = macQuery,
-                        onValueChange = { macQuery = it },
+                        onValueChange = { macQuery = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text("MAC / OUI") },
                         singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -335,9 +337,10 @@ fun IpToolsHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
                 2 -> {
                     OutlinedTextField(
                         value = convInput,
-                        onValueChange = { convInput = it },
+                        onValueChange = { convInput = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text(stringResource(R.string.host_or_ip)) },
                         singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -368,9 +371,10 @@ fun IpToolsHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
                 else -> {
                     OutlinedTextField(
                         value = cidrInput,
-                        onValueChange = { cidrInput = it },
+                        onValueChange = { cidrInput = com.tracex.app.ui.components.sanitizeHostInput(it) },
                         label = { Text("CIDR (ex: 192.168.1.0/24)") },
                         singleLine = true,
+                        keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                         colors = traceXOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )

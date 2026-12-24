@@ -102,15 +102,19 @@ fun DnsToolsScreen(onBack: () -> Unit) {
             if (mode == "Changer") {
                 OutlinedTextField(
                     value = dns1,
-                    onValueChange = { dns1 = it },
+                    onValueChange = { dns1 = com.tracex.app.ui.components.sanitizeHostInput(it) },
                     label = { Text("DNS 1") },
+                    singleLine = true,
+                    keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                     colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = dns2,
-                    onValueChange = { dns2 = it },
+                    onValueChange = { dns2 = com.tracex.app.ui.components.sanitizeHostInput(it) },
                     label = { Text("DNS 2") },
+                    singleLine = true,
+                    keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                     colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -175,9 +179,10 @@ fun DnsToolsScreen(onBack: () -> Unit) {
             } else {
                 OutlinedTextField(
                     value = domain,
-                    onValueChange = { domain = it },
+                    onValueChange = { domain = com.tracex.app.ui.components.sanitizeHostInput(it) },
                     label = { Text(stringResource(R.string.dns_domain)) },
                     singleLine = true,
+                    keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                     colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -235,9 +240,10 @@ fun WhoisScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = { query = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text(stringResource(R.string.ip_or_domain)) },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -270,9 +276,10 @@ fun IpCalcScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = cidr,
-                onValueChange = { cidr = it },
+                onValueChange = { cidr = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text("IP/CIDR") },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -294,9 +301,10 @@ fun WebCrawlerScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = url,
-                onValueChange = { url = it },
+                onValueChange = { url = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text("URL") },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -352,17 +360,19 @@ fun Iperf3Screen(onBack: () -> Unit) {
             }
             OutlinedTextField(
                 value = host,
-                onValueChange = { host = it },
+                onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text(stringResource(R.string.iperf_server)) },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = port,
-                onValueChange = { port = it },
+                onValueChange = { port = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text(stringResource(R.string.iperf_port)) },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )

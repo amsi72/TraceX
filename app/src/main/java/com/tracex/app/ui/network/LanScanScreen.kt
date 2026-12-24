@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +59,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tracex.app.R
 import com.tracex.app.data.db.AppDatabase
 import com.tracex.app.data.db.FavoriteHostEntity
@@ -64,7 +70,11 @@ import com.tracex.app.engine.LanScanProgress
 import com.tracex.app.engine.LanScannerEngine
 import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.navigation.TargetHostHolder
+import com.tracex.app.shizuku.ShizukuManager
+import com.tracex.app.shizuku.ShizukuStatus
 import com.tracex.app.ui.components.TraceXTopBar
+import com.tracex.app.ui.components.sanitizeHostInput
+import com.tracex.app.ui.components.uriKeyboardOptions
 import com.tracex.app.ui.theme.StatusAmber
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.StatusOrange
@@ -85,6 +95,7 @@ fun LanScanScreen(
     initialTab: Int = 0
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val netEngine = remember { NetworkInfoEngine(context) }
     val lanEngine = remember { LanScannerEngine(context) }
     val db = remember { AppDatabase.getInstance(context) }
@@ -98,6 +109,8 @@ fun LanScanScreen(
     var showHistory by remember { mutableStateOf(false) }
     var selectedHost by remember { mutableStateOf<LanHostResult?>(null) }
     val historyDevices by db.lanDeviceDao().observeAll().collectAsState(initial = emptyList())
+    val shizukuStatus by ShizukuManager.status.collectAsState()
+    var prevShizukuStatus by remember { mutableStateOf(shizukuStatus) }
 
     fun startLanScan() {
         scanJob?.cancel()
@@ -124,7 +137,26 @@ fun LanScanScreen(
         }
     }
 
+    DisposableEffect(lifecycleOwner) {
+        ShizukuManager.init(context)
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ShizukuManager.refreshStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    LaunchedEffect(shizukuStatus) {
+        if (shizukuStatus == ShizukuStatus.READY && prevShizukuStatus != ShizukuStatus.READY && activeTab == 0) {
+            startLanScan()
+        }
+        prevShizukuStatus = shizukuStatus
+    }
+
     LaunchedEffect(Unit) {
+        ShizukuManager.init(context)
         if (activeTab == 0) startLanScan()
     }
 
@@ -218,6 +250,13 @@ fun LanScanScreen(
                     LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(3.dp))
                 }
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Shizuku status banner for guaranteed full MAC discovery on Android 11–17
+                    ShizukuLanBanner(
+                        status = shizukuStatus,
+                        onAuthorize = { ShizukuManager.requestPermission() },
+                        onOpenShizuku = { ShizukuManager.openShizukuAppOrStore(context) }
+                    )
+
                     // Unified 2-tab pill strip: Rede Local | Sub-rede CIDR
                     Row(
                         modifier = Modifier
@@ -252,9 +291,10 @@ fun LanScanScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
                                 value = cidrInput,
-                                onValueChange = { cidrInput = it },
+                                onValueChange = { cidrInput = sanitizeHostInput(it) },
                                 label = { Text(stringResource(R.string.cidr_hint)) },
                                 singleLine = true,
+                                keyboardOptions = uriKeyboardOptions(),
                                 colors = traceXOutlinedTextFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
@@ -295,6 +335,96 @@ fun LanScanScreen(
                             LanHostCard(host = host, onClick = { selectedHost = host })
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShizukuLanBanner(
+    status: ShizukuStatus,
+    onAuthorize: () -> Unit,
+    onOpenShizuku: () -> Unit
+) {
+    when (status) {
+        ShizukuStatus.READY -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StatusGreen.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                    .border(1.dp, StatusGreen.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.shizuku_lan_active),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StatusGreen
+                )
+            }
+        }
+
+        ShizukuStatus.NEEDS_PERMISSION -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.shizuku_lan_authorize_desc),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onAuthorize,
+                    colors = traceXPrimaryButtonColors()
+                ) {
+                    Text(stringResource(R.string.shizuku_authorize), fontSize = 11.sp, color = Color.White)
+                }
+            }
+        }
+
+        ShizukuStatus.NOT_RUNNING, ShizukuStatus.NOT_INSTALLED -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StatusAmber.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                    .border(1.dp, StatusAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Shield, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(
+                        if (status == ShizukuStatus.NOT_RUNNING) R.string.shizuku_lan_start_desc
+                        else R.string.shizuku_lan_install_desc
+                    ),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onOpenShizuku,
+                    colors = traceXOutlinedButtonColors()
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (status == ShizukuStatus.NOT_RUNNING) R.string.shizuku_open
+                            else R.string.shizuku_install
+                        ),
+                        fontSize = 11.sp
+                    )
                 }
             }
         }

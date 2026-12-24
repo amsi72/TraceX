@@ -99,26 +99,28 @@ fun WifiTemporalChart(
     )
 
     Canvas(modifier = modifier.fillMaxWidth().height(height)) {
-        val leftPad = 32.dp.toPx()
+        val leftPad = 34.dp.toPx()
         val rightPad = 8.dp.toPx()
+        val topPad = 12.dp.toPx()
+        val bottomPad = 8.dp.toPx()
         val w = size.width - leftPad - rightPad
-        val h = size.height - 8.dp.toPx()
+        val h = size.height - topPad - bottomPad
         val labelPaint = android.graphics.Paint().apply {
             color = textColor
             textSize = 10.sp.toPx()
             isAntiAlias = true
         }
 
-        val dbmMarks = listOf(-30, -50, -70, -90)
+        val dbmMarks = listOf(-20, -40, -60, -80, -100)
         dbmMarks.forEach { mark ->
-            val norm = ((mark + 100) / 80f).coerceIn(0f, 1f)
-            val y = h - (norm * h)
+            val norm = ((mark + 105f) / 90f).coerceIn(0f, 1f)
+            val y = topPad + h - (norm * h)
             drawLine(gridColor, Offset(leftPad, y), Offset(leftPad + w, y), strokeWidth = 1f)
             drawContext.canvas.nativeCanvas.drawText("$mark", 2.dp.toPx(), y + 4.dp.toPx(), labelPaint)
         }
         for (c in 0..5) {
             val x = leftPad + w * (c / 5f)
-            drawLine(gridColor.copy(alpha = 0.22f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+            drawLine(gridColor.copy(alpha = 0.22f), Offset(x, topPad), Offset(x, topPad + h), strokeWidth = 1f)
         }
 
         entries.forEachIndexed { idx, (_, values) ->
@@ -127,21 +129,23 @@ fun WifiTemporalChart(
             val pts = values.mapIndexed { i, dbm ->
                 val eff = if (idx == 0 && i == values.lastIndex) smoothPrimaryLast else dbm.toFloat()
                 val x = leftPad + w * (i.toFloat() / (values.size - 1).coerceAtLeast(1))
-                val norm = ((eff.coerceIn(-100f, -20f) + 100f) / 80f).coerceIn(0f, 1f)
-                val y = h - (norm * h)
+                val norm = ((eff.coerceIn(-105f, -15f) + 105f) / 90f).coerceIn(0f, 1f)
+                val y = topPad + h - (norm * h)
                 Offset(x, y)
             }
             val smoothPath = buildSmoothBezierPath(pts)
             val fillPath = Path().apply {
                 addPath(smoothPath)
-                lineTo(pts.last().x, h)
-                lineTo(pts.first().x, h)
+                lineTo(pts.last().x, topPad + h)
+                lineTo(pts.first().x, topPad + h)
                 close()
             }
             drawPath(
                 fillPath,
                 brush = Brush.verticalGradient(
-                    listOf(color.copy(alpha = if (idx == 0) 0.30f else 0.12f), Color.Transparent)
+                    listOf(color.copy(alpha = if (idx == 0) 0.30f else 0.12f), Color.Transparent),
+                    startY = topPad,
+                    endY = topPad + h
                 )
             )
             drawPath(

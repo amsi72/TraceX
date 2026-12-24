@@ -126,8 +126,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.tracex.app.BuildConfig
 import com.tracex.app.R
+import com.tracex.app.data.prefs.LatencyHostEntry
 import com.tracex.app.data.prefs.SettingsStore
 import com.tracex.app.engine.CellularSimInfo
+import com.tracex.app.engine.CloudApiStatusItem
+import com.tracex.app.engine.CustomSiteStatusItem
+import com.tracex.app.engine.DeviceInfoEngine
+import com.tracex.app.engine.DnsBackboneProbeItem
 import com.tracex.app.engine.DowndetectorEngine
 import com.tracex.app.engine.DowndetectorRegion
 import com.tracex.app.engine.DowndetectorService
@@ -135,6 +140,7 @@ import com.tracex.app.engine.FloatingOverlayService
 import com.tracex.app.engine.FullNetworkDetails
 import com.tracex.app.engine.NetworkInfoEngine
 import com.tracex.app.engine.ReleaseInfo
+import com.tracex.app.engine.StatusMonitorEngine
 import com.tracex.app.engine.ToolsEngine
 import com.tracex.app.engine.UpdateChecker
 import com.tracex.app.engine.WifiAnalyzerEngine
@@ -150,6 +156,8 @@ import com.tracex.app.ui.theme.traceXOutlinedButtonColors
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
 import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -179,30 +187,77 @@ fun HomeScreen(
     val autoUpdateEnabled by settings.autoUpdateEnabled.collectAsState(initial = true)
     val overlayRunning by FloatingOverlayService.isRunningFlow.collectAsState()
     val sharedHost by TargetHostHolder.sharedHostFlow.collectAsState()
+    val customLatencyHosts by settings.latencyCustomHosts.collectAsState(initial = emptyList())
+    val pinnedLatencyHosts by settings.latencyPinnedHosts.collectAsState(initial = SettingsStore.DEFAULT_LATENCY_PINNED)
+    val statusCustomSites by settings.statusCustomSites.collectAsState(initial = listOf("https://www.google.com", "https://www.cloudflare.com"))
 
     var pendingRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
     var checkedAutoUpdate by remember { mutableStateOf(false) }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var statusSubTab by remember { mutableIntStateOf(0) }
     var details by remember { mutableStateOf<FullNetworkDetails?>(null) }
     var liveWifiRssi by remember { mutableIntStateOf(-127) }
     var cachedExtV4 by remember { mutableStateOf("N/A") }
     var cachedExtV6 by remember { mutableStateOf("N/A") }
+    var deviceInfo by remember { mutableStateOf(DeviceInfoEngine.collect(context)) }
 
-    var gatewayMs by remember { mutableStateOf<Double?>(null) }
-    var googleMs by remember { mutableStateOf<Double?>(null) }
-    var metaMs by remember { mutableStateOf<Double?>(null) }
-    var xMs by remember { mutableStateOf<Double?>(null) }
+    val orderedLatencyHosts = remember(customLatencyHosts, pinnedLatencyHosts) {
+        buildOrderedLatencyHosts(customLatencyHosts, pinnedLatencyHosts)
+    }
+    var latencyMap by remember { mutableStateOf<Map<String, Double?>>(emptyMap()) }
+    var showLatencyConfigDialog by remember { mutableStateOf(false) }
 
     var ddRegion by remember { mutableStateOf(DowndetectorRegion.BRASIL) }
-    var ddServices by remember { mutableStateOf<List<DowndetectorService>>(emptyList()) }
+    var ddBrServices by remember { mutableStateOf<List<DowndetectorService>>(emptyList()) }
+    var ddGlobalServices by remember { mutableStateOf<List<DowndetectorService>>(emptyList()) }
     var ddUpdatedAt by remember { mutableStateOf("--:--") }
-    var ddAlertCount by remember { mutableIntStateOf(0) }
+    var ddBrAlertCount by remember { mutableIntStateOf(0) }
+    var ddGlobalAlertCount by remember { mutableIntStateOf(0) }
     var ddLoading by remember { mutableStateOf(false) }
+
+    var cloudStatuses by remember { mutableStateOf<List<CloudApiStatusItem>>(emptyList()) }
+    var dnsProbes by remember { mutableStateOf<List<DnsBackboneProbeItem>>(emptyList()) }
+    var customSiteResults by remember { mutableStateOf<List<CustomSiteStatusItem>>(emptyList()) }
+    var extraStatusLoading by remember { mutableStateOf(false) }
+
     var selectedService by remember { mutableStateOf<DowndetectorService?>(null) }
-    var showMultiSimDialog by remember { mutableStateOf(false) }
+    var selectedSimDetail by remember { mutableStateOf<CellularSimInfo?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    fun refreshDowndetectorBoth() {
+        scope.launch {
+            ddLoading = true
+            coroutineScope {
+                val brDef = async { DowndetectorEngine.fetchLiveSnapshot(DowndetectorRegion.BRASIL) }
+                val glDef = async { DowndetectorEngine.fetchLiveSnapshot(DowndetectorRegion.INTERNATIONAL) }
+                val br = brDef.await()
+                val gl = glDef.await()
+                ddBrServices = br.services
+                ddGlobalServices = gl.services
+                ddUpdatedAt = br.updatedAt
+                ddBrAlertCount = br.activeAlertCount
+                ddGlobalAlertCount = gl.activeAlertCount
+            }
+            ddLoading = false
+        }
+    }
+
+    fun refreshExtraStatusSources(sites: List<String> = statusCustomSites) {
+        scope.launch {
+            extraStatusLoading = true
+            coroutineScope {
+                val cloudDef = async { StatusMonitorEngine.fetchOfficialCloudStatuses() }
+                val dnsDef = async { StatusMonitorEngine.probeDnsAndBackbone() }
+                val sitesDef = async { StatusMonitorEngine.probeCustomSites(sites) }
+                cloudStatuses = cloudDef.await()
+                dnsProbes = dnsDef.await()
+                customSiteResults = sitesDef.await()
+            }
+            extraStatusLoading = false
+        }
+    }
 
     // Rate-limited silent in-app update check (every 6h)
     LaunchedEffect(autoUpdateEnabled) {
@@ -231,8 +286,8 @@ fun HomeScreen(
     }
 
     // Periodic live network & latency telemetry (preserving cached External IPv4/IPv6!)
-    LaunchedEffect(Unit) {
-        var first = true
+    LaunchedEffect(orderedLatencyHosts) {
+        var first = details == null
         while (isActive) {
             val snap = netEngine.collectDetails(includeExternalIp = first)
             if (first) {
@@ -245,31 +300,38 @@ fun HomeScreen(
                 externalIpv4 = if (snap.externalIpv4 != "N/A") snap.externalIpv4 else cachedExtV4,
                 externalIpv6 = if (snap.externalIpv6 != "N/A") snap.externalIpv6 else cachedExtV6
             )
+            if (selectedTab == 1) {
+                deviceInfo = DeviceInfoEngine.collect(context)
+            }
 
             val gw = snap.wifiInterface.gateway.takeIf { it != "N/A" && it.isNotBlank() }
-            val dGw = async { if (gw != null) ToolsEngine.singlePingMs(gw) else null }
-            val dG = async { ToolsEngine.singlePingMs("8.8.8.8") }
-            val dM = async { ToolsEngine.singlePingMs("facebook.com") }
-            val dX = async { ToolsEngine.singlePingMs("1.1.1.1") }
-            gatewayMs = dGw.await()
-            googleMs = dG.await()
-            metaMs = dM.await()
-            xMs = dX.await()
+            val pingResults = coroutineScope {
+                orderedLatencyHosts.map { entry ->
+                    async {
+                        val target = if (entry.host == "GATEWAY") gw else entry.host
+                        val ms = if (!target.isNullOrBlank()) ToolsEngine.singlePingMs(target) else null
+                        entry.host to ms
+                    }
+                }.awaitAll().toMap()
+            }
+            latencyMap = pingResults
 
-            delay(4500L)
+            delay(5000L)
         }
     }
 
-    // Real-time Downdetector live outage monitoring (auto-refresh every 45s)
-    LaunchedEffect(ddRegion) {
-        while (isActive) {
-            ddLoading = true
-            val snap = DowndetectorEngine.fetchLiveSnapshot(ddRegion)
-            ddServices = snap.services
-            ddUpdatedAt = snap.updatedAt
-            ddAlertCount = snap.activeAlertCount
-            ddLoading = false
-            delay(45_000L)
+    // Initial Downdetector load (manual refresh via Refresh icon — no background polling loop)
+    LaunchedEffect(Unit) {
+        refreshDowndetectorBoth()
+    }
+
+    // Load Cloud/DNS/Custom Site statuses when entering Status tab for the first time
+    LaunchedEffect(selectedTab, statusSubTab) {
+        if (selectedTab == 2 && statusSubTab in 1..3 && cloudStatuses.isEmpty() && !extraStatusLoading) {
+            refreshExtraStatusSources()
+        }
+        if (selectedTab == 1) {
+            deviceInfo = DeviceInfoEngine.collect(context)
         }
     }
 
@@ -410,33 +472,46 @@ fun HomeScreen(
         )
     }
 
-    if (showMultiSimDialog) {
-        val sims = details?.cellularSims.orEmpty()
-        AlertDialog(
-            onDismissRequest = { showMultiSimDialog = false },
-            title = { Text(stringResource(R.string.net_multi_sim), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    if (sims.isEmpty()) {
-                        Text(stringResource(R.string.net_no_sim), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        sims.forEach { sim ->
-                            val sigStr = if (sim.signalDbm in -145..-30) "${sim.signalDbm} dBm (RSRQ ${sim.rsrqDb})" else "N/A"
-                            SectionCard("${sim.slotLabel} • ${sim.operatorName}") {
-                                DetailRow(stringResource(R.string.net_sim_operator), sim.simOperatorName)
-                                DetailRow(stringResource(R.string.net_network_type), sim.networkType)
-                                DetailRow("MCC / MNC", "${sim.simMccMnc} / ${sim.netMccMnc}")
-                                DetailRow(stringResource(R.string.net_signal), sigStr)
-                                DetailRow("Cell ID / PCI", "${sim.cellId} / ${sim.pci}")
-                                DetailRow("EARFCN", sim.earfcn)
-                            }
-                        }
+    selectedSimDetail?.let { sim ->
+        SimDetailDialog(
+            sim = sim,
+            cellInterface = details?.cellInterface,
+            onDismiss = { selectedSimDetail = null }
+        )
+    }
+
+    if (showLatencyConfigDialog) {
+        LatencyConfigDialog(
+            customHosts = customLatencyHosts,
+            pinnedKeys = pinnedLatencyHosts,
+            onAddCustom = { label, host ->
+                scope.launch {
+                    val updated = (customLatencyHosts.filterNot { it.host.equals(host, ignoreCase = true) } +
+                        LatencyHostEntry(label, host, isCustom = true))
+                    settings.setLatencyCustomHosts(updated)
+                    if (pinnedLatencyHosts.none { it.equals(host, ignoreCase = true) }) {
+                        settings.setLatencyPinnedHosts(listOf(host) + pinnedLatencyHosts)
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showMultiSimDialog = false }) { Text(stringResource(R.string.close)) }
-            }
+            onRemoveCustom = { host ->
+                scope.launch {
+                    settings.setLatencyCustomHosts(customLatencyHosts.filterNot { it.host.equals(host, ignoreCase = true) })
+                    settings.setLatencyPinnedHosts(pinnedLatencyHosts.filterNot { it.equals(host, ignoreCase = true) })
+                }
+            },
+            onTogglePin = { host ->
+                scope.launch {
+                    val exists = pinnedLatencyHosts.any { it.equals(host, ignoreCase = true) }
+                    val updated = if (exists) {
+                        pinnedLatencyHosts.filterNot { it.equals(host, ignoreCase = true) }
+                    } else {
+                        pinnedLatencyHosts + host
+                    }
+                    settings.setLatencyPinnedHosts(updated)
+                }
+            },
+            onDismiss = { showLatencyConfigDialog = false }
         )
     }
 
@@ -446,8 +521,9 @@ fun HomeScreen(
             when (route) {
                 "home" -> selectedTab = 0
                 "router_auto" -> {
-                    val gw = details?.wifiInterface?.gateway?.takeIf { it != "N/A" } ?: "192.168.1.1"
-                    onNavigate("router/$gw")
+                    val gw = details?.wifiInterface?.gateway?.trim()
+                        ?.takeIf { it.isNotBlank() && it != "N/A" && it != "0.0.0.0" } ?: "192.168.1.1"
+                    onNavigate("router/${Uri.encode(gw)}")
                 }
                 else -> onNavigate(route)
             }
@@ -736,12 +812,9 @@ fun HomeScreen(
                                 if (snap.externalIpv4 != "N/A") cachedExtV4 = snap.externalIpv4
                                 if (snap.externalIpv6 != "N/A") cachedExtV6 = snap.externalIpv6
                                 details = snap
-                                ddLoading = true
-                                val ddSnap = DowndetectorEngine.fetchLiveSnapshot(ddRegion)
-                                ddServices = ddSnap.services
-                                ddUpdatedAt = ddSnap.updatedAt
-                                ddAlertCount = ddSnap.activeAlertCount
-                                ddLoading = false
+                                deviceInfo = DeviceInfoEngine.collect(context)
+                                refreshDowndetectorBoth()
+                                if (selectedTab == 2) refreshExtraStatusSources()
                             }
                         }) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh))
@@ -779,21 +852,28 @@ fun HomeScreen(
                     0 -> OverviewTabContent(
                         details = details,
                         liveWifiRssi = liveWifiRssi,
-                        gatewayMs = gatewayMs,
-                        googleMs = googleMs,
-                        metaMs = metaMs,
-                        xMs = xMs,
+                        orderedLatencyHosts = orderedLatencyHosts,
+                        pinnedLatencyHosts = pinnedLatencyHosts,
+                        latencyMap = latencyMap,
                         ddRegion = ddRegion,
-                        ddServices = ddServices,
+                        ddServices = if (ddRegion == DowndetectorRegion.BRASIL) ddBrServices else ddGlobalServices,
                         ddUpdatedAt = ddUpdatedAt,
-                        ddAlertCount = ddAlertCount,
+                        ddAlertCount = if (ddRegion == DowndetectorRegion.BRASIL) ddBrAlertCount else ddGlobalAlertCount,
                         ddLoading = ddLoading,
                         onSelectRegion = { ddRegion = it },
+                        onRefreshDowndetector = { refreshDowndetectorBoth() },
                         onSelectService = { selectedService = it },
+                        onSelectSim = { selectedSimDetail = it },
+                        onOpenLatencyConfig = { showLatencyConfigDialog = true },
+                        onTapLatencyHost = { target ->
+                            TargetHostHolder.set(target)
+                            onNavigate("ping")
+                        },
                         onNavigate = onNavigate
                     )
                     1 -> NetworkInfoTabContent(
                         details = details,
+                        deviceInfo = deviceInfo,
                         onRefreshExtIp = { isV6 ->
                             scope.launch {
                                 val ip = netEngine.fetchExternalIp(isV6)
@@ -806,21 +886,39 @@ fun HomeScreen(
                                 }
                             }
                         },
-                        onOpenMultiSim = { showMultiSimDialog = true },
                         onNavigate = onNavigate
                     )
-                    else -> DowndetectorFullTab(
-                        region = ddRegion,
-                        services = ddServices,
-                        updatedAt = ddUpdatedAt,
-                        alertCount = ddAlertCount,
-                        loading = ddLoading,
-                        onSelectRegion = { ddRegion = it },
+                    else -> StatusHubTabContent(
+                        statusSubTab = statusSubTab,
+                        onSelectSubTab = { statusSubTab = it },
+                        brServices = ddBrServices,
+                        globalServices = ddGlobalServices,
+                        ddUpdatedAt = ddUpdatedAt,
+                        ddLoading = ddLoading,
+                        cloudStatuses = cloudStatuses,
+                        dnsProbes = dnsProbes,
+                        customSites = statusCustomSites,
+                        customSiteResults = customSiteResults,
+                        extraStatusLoading = extraStatusLoading,
+                        details = details,
+                        onRefreshStatus = {
+                            if (statusSubTab == 0) refreshDowndetectorBoth()
+                            else refreshExtraStatusSources()
+                        },
                         onSelectService = { selectedService = it },
-                        onOpenOfficialSite = {
-                            val site = if (ddRegion == DowndetectorRegion.BRASIL) "https://downdetector.com.br/" else "https://downdetector.com/"
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(site)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        onAddCustomSite = { raw ->
+                            scope.launch {
+                                val normalized = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+                                val updated = (statusCustomSites + normalized).distinct()
+                                settings.setStatusCustomSites(updated)
+                                refreshExtraStatusSources(updated)
+                            }
+                        },
+                        onRemoveCustomSite = { target ->
+                            scope.launch {
+                                val updated = statusCustomSites.filterNot { it == target }
+                                settings.setStatusCustomSites(updated)
+                                refreshExtraStatusSources(updated)
                             }
                         }
                     )
@@ -872,17 +970,20 @@ private fun HomeSegmentedTabs(
 private fun OverviewTabContent(
     details: FullNetworkDetails?,
     liveWifiRssi: Int,
-    gatewayMs: Double?,
-    googleMs: Double?,
-    metaMs: Double?,
-    xMs: Double?,
+    orderedLatencyHosts: List<LatencyHostEntry>,
+    pinnedLatencyHosts: List<String>,
+    latencyMap: Map<String, Double?>,
     ddRegion: DowndetectorRegion,
     ddServices: List<DowndetectorService>,
     ddUpdatedAt: String,
     ddAlertCount: Int,
     ddLoading: Boolean,
     onSelectRegion: (DowndetectorRegion) -> Unit,
+    onRefreshDowndetector: () -> Unit,
     onSelectService: (DowndetectorService) -> Unit,
+    onSelectSim: (CellularSimInfo) -> Unit,
+    onOpenLatencyConfig: () -> Unit,
+    onTapLatencyHost: (String) -> Unit,
     onNavigate: (String) -> Unit
 ) {
     LazyColumn(
@@ -895,27 +996,45 @@ private fun OverviewTabContent(
             WifiHeroCard(details = details, liveRssi = liveWifiRssi, onClick = { onNavigate("wifi_analyze") })
         }
 
-        // 2. Redes Móveis (cleanly shows SIM 1 or SIM 1 & SIM 2 side by side)
+        // 2. Redes Móveis (Clickable SIM 1 & SIM 2 cards opening full RF & line inspector)
         item {
             val sims = details?.cellularSims.orEmpty()
             if (sims.size >= 2) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CellularCompactCard(slotNum = 1, sim = sims[0], modifier = Modifier.weight(1f))
-                    CellularCompactCard(slotNum = 2, sim = sims[1], modifier = Modifier.weight(1f))
+                    CellularCompactCard(
+                        slotNum = 1,
+                        sim = sims[0],
+                        onClick = { onSelectSim(sims[0]) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CellularCompactCard(
+                        slotNum = 2,
+                        sim = sims[1],
+                        onClick = { onSelectSim(sims[1]) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             } else {
-                CellularCompactCard(slotNum = 1, sim = sims.firstOrNull(), modifier = Modifier.fillMaxWidth())
+                val firstSim = sims.firstOrNull()
+                CellularCompactCard(
+                    slotNum = 1,
+                    sim = firstSim,
+                    onClick = { if (firstSim != null) onSelectSim(firstSim) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
-        // 3. Latência ao Vivo (compact 4-pill card)
+        // 3. Latência ao Vivo (horizontally scrollable with custom sites & pinned front priority)
         item {
-            LatencyHeroCard(
-                gatewayMs = gatewayMs,
-                googleMs = googleMs,
-                metaMs = metaMs,
-                xMs = xMs,
-                onClick = { onNavigate("ping") }
+            HorizontalLatencyHeroCard(
+                orderedHosts = orderedLatencyHosts,
+                pinnedKeys = pinnedLatencyHosts,
+                latencyMap = latencyMap,
+                gatewayIp = details?.wifiInterface?.gateway?.takeIf { it != "N/A" },
+                onOpenConfig = onOpenLatencyConfig,
+                onTapHost = onTapLatencyHost,
+                onOpenPing = { onNavigate("ping") }
             )
         }
 
@@ -930,7 +1049,7 @@ private fun OverviewTabContent(
             }
         }
 
-        // 5. Downdetector REAL-TIME 4x2 com rolagem vertical (2 linhas de 4 blocos visíveis)
+        // 5. Downdetector REAL-TIME 4x2 com ícone de atualização ao vivo
         item {
             DowndetectorSection4x2(
                 region = ddRegion,
@@ -940,6 +1059,7 @@ private fun OverviewTabContent(
                 loading = ddLoading,
                 gridHeightDp = 186,
                 onSelectRegion = onSelectRegion,
+                onRefresh = onRefreshDowndetector,
                 onSelectService = onSelectService
             )
         }
@@ -1065,7 +1185,12 @@ private fun WifiHeroCard(details: FullNetworkDetails?, liveRssi: Int, onClick: (
 }
 
 @Composable
-private fun CellularCompactCard(slotNum: Int, sim: CellularSimInfo?, modifier: Modifier = Modifier) {
+private fun CellularCompactCard(
+    slotNum: Int,
+    sim: CellularSimInfo?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val dbm = sim?.signalDbm ?: Int.MIN_VALUE
     val hasSignal = sim != null && dbm in -145..-30
     val targetFrac = if (hasSignal) ((dbm + 125f) / 60f).coerceIn(0.08f, 1f) else 0f
@@ -1083,8 +1208,10 @@ private fun CellularCompactCard(slotNum: Int, sim: CellularSimInfo?, modifier: M
 
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+            .clickable(enabled = sim != null, onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -1136,71 +1263,10 @@ private fun CellularCompactCard(slotNum: Int, sim: CellularSimInfo?, modifier: M
             trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
             modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("PCI ${sim?.pci ?: "--"}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("ARFCN ${sim?.earfcn ?: "--"}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-}
-
-@Composable
-private fun LatencyHeroCard(
-    gatewayMs: Double?,
-    googleMs: Double?,
-    metaMs: Double?,
-    xMs: Double?,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(stringResource(R.string.home_live_latency), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Text(stringResource(R.string.home_open_ping), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LatencyPill("Gateway", gatewayMs, Modifier.weight(1f))
-            LatencyPill("Google", googleMs, Modifier.weight(1f))
-            LatencyPill("Meta", metaMs, Modifier.weight(1f))
-            LatencyPill("Cloudflare", xMs, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun LatencyPill(label: String, ms: Double?, modifier: Modifier = Modifier) {
-    val col = when {
-        ms == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        ms < 45.0 -> StatusGreen
-        ms < 100.0 -> StatusAmber
-        else -> StatusRed
-    }
-    Column(
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = if (ms != null) "${ms.toInt()} ms" else "--",
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            color = col
-        )
-        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1235,6 +1301,7 @@ private fun DowndetectorSection4x2(
     loading: Boolean,
     gridHeightDp: Int,
     onSelectRegion: (DowndetectorRegion) -> Unit,
+    onRefresh: () -> Unit,
     onSelectService: (DowndetectorService) -> Unit
 ) {
     val pulse = rememberInfiniteTransition(label = "dd_live_pulse")
@@ -1251,8 +1318,8 @@ private fun DowndetectorSection4x2(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Downdetector", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
+                Text("Downdetector", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
                 Box(
                     modifier = Modifier
                         .size(8.dp)
@@ -1261,38 +1328,48 @@ private fun DowndetectorSection4x2(
                 )
                 Text(
                     text = if (alertCount > 0) stringResource(R.string.dd_live_alerts_count, alertCount, updatedAt) else "● $updatedAt",
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     color = if (alertCount > 0) StatusAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (alertCount > 0) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (alertCount > 0) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Brasil | Global switcher
-            Row(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                RegionChip(
-                    label = stringResource(R.string.dd_brasil_short),
-                    selected = region == DowndetectorRegion.BRASIL,
-                    onClick = { onSelectRegion(DowndetectorRegion.BRASIL) }
-                )
-                RegionChip(
-                    label = stringResource(R.string.dd_global),
-                    selected = region == DowndetectorRegion.INTERNATIONAL,
-                    onClick = { onSelectRegion(DowndetectorRegion.INTERNATIONAL) }
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.refresh),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    RegionChip(
+                        label = stringResource(R.string.dd_brasil_short),
+                        selected = region == DowndetectorRegion.BRASIL,
+                        onClick = { onSelectRegion(DowndetectorRegion.BRASIL) }
+                    )
+                    RegionChip(
+                        label = stringResource(R.string.dd_global),
+                        selected = region == DowndetectorRegion.INTERNATIONAL,
+                        onClick = { onSelectRegion(DowndetectorRegion.INTERNATIONAL) }
+                    )
+                }
             }
         }
 
-        if (loading && services.isEmpty()) {
+        if (loading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
         }
 
-        // Strict 4-column x 2 visible rows vertical scroll grid dynamically sorted by LIVE real-time alerts
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.fillMaxWidth().height(gridHeightDp.dp),
@@ -1404,42 +1481,10 @@ private fun RegionChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DowndetectorFullTab(
-    region: DowndetectorRegion,
-    services: List<DowndetectorService>,
-    updatedAt: String,
-    alertCount: Int,
-    loading: Boolean,
-    onSelectRegion: (DowndetectorRegion) -> Unit,
-    onSelectService: (DowndetectorService) -> Unit,
-    onOpenOfficialSite: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        DowndetectorSection4x2(
-            region = region,
-            services = services,
-            updatedAt = updatedAt,
-            alertCount = alertCount,
-            loading = loading,
-            gridHeightDp = 460,
-            onSelectRegion = onSelectRegion,
-            onSelectService = onSelectService
-        )
-        OutlinedButton(
-            onClick = onOpenOfficialSite,
-            colors = traceXOutlinedButtonColors(),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.dd_open_official))
-        }
-    }
-}
-
-@Composable
 private fun NetworkInfoTabContent(
     details: FullNetworkDetails?,
+    deviceInfo: com.tracex.app.engine.DeviceFullInfo,
     onRefreshExtIp: (Boolean) -> Unit,
-    onOpenMultiSim: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1494,10 +1539,10 @@ private fun NetworkInfoTabContent(
                 DetailRow(stringResource(R.string.wifi_dhcp_lease), NetworkInfoEngine.formatLease(d?.dhcpLeaseSeconds ?: 0))
                 DetailRow(stringResource(R.string.wifi_speed_down_up), "${d?.wifiLinkDownMbps ?: 0} / ${d?.wifiLinkUpMbps ?: 0} Mbps")
                 DetailRow(stringResource(R.string.wifi_max_speed), "${d?.wifiMaxDownMbps ?: 0} / ${d?.wifiMaxUpMbps ?: 0} Mbps")
-                if (d != null && d.wifiInterface.gateway != "N/A") {
+                if (d != null && d.wifiInterface.gateway != "N/A" && d.wifiInterface.gateway.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Button(
-                        onClick = { onNavigate("router/${d.wifiInterface.gateway}") },
+                        onClick = { onNavigate("router/${Uri.encode(d.wifiInterface.gateway)}") },
                         colors = traceXPrimaryButtonColors(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1507,36 +1552,32 @@ private fun NetworkInfoTabContent(
             }
         }
 
-        item {
-            val sim = d?.cellularSims?.firstOrNull()
-            SectionCard(
-                title = stringResource(R.string.net_cell_details),
-                headerAction = {
-                    TextButton(onClick = onOpenMultiSim) {
-                        Text(stringResource(R.string.net_multi_sim), fontSize = 12.sp)
-                    }
+        // Split Dual-SIM Panels: full telemetry for EACH SIM (SIM 1 & SIM 2)
+        val sims = d?.cellularSims.orEmpty()
+        if (sims.isEmpty()) {
+            item {
+                SectionCard(title = stringResource(R.string.net_cell_details)) {
+                    Text(stringResource(R.string.net_no_sim), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            ) {
-                DetailRow(stringResource(R.string.net_operator), sim?.operatorName ?: "N/A")
-                DetailRow(stringResource(R.string.net_network_type), sim?.networkType ?: "N/A")
-                DetailRow("SIM State / Data", "${sim?.simState ?: "N/A"} / ${sim?.dataState ?: "N/A"}")
-                DetailRow("MCC/MNC", sim?.netMccMnc ?: "N/A")
-                DetailRow(
-                    stringResource(R.string.net_signal),
-                    if (sim != null && sim.signalDbm in -145..-30) "${sim.signalDbm} dBm" else "N/A"
-                )
-                ActionableIpRow("IPv4", d?.cellInterface?.ipv4 ?: "N/A", onNavigate)
+            }
+        } else {
+            sims.forEach { sim ->
+                item(key = "sim_card_${sim.slotLabel}_${sim.subscriptionId}") {
+                    SimFullInfoCard(
+                        sim = sim,
+                        cellInterface = d?.cellInterface,
+                        onNavigate = onNavigate
+                    )
+                }
             }
         }
 
+        // Expandable Device Block: clean basic info + arrow to reveal all device specs
         item {
-            SectionCard(title = stringResource(R.string.net_device_card)) {
-                DetailRow(stringResource(R.string.net_model), "${Build.MANUFACTURER} ${Build.MODEL}")
-                DetailRow("Device / Board", "${Build.DEVICE} / ${Build.BOARD}")
-                DetailRow("Hardware", Build.HARDWARE)
-                DetailRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                DetailRow("IPv6 Link-Local", d?.wifiInterface?.ipv6 ?: "N/A")
-            }
+            ExpandableDeviceInfoCard(
+                deviceInfo = deviceInfo,
+                ipv6LinkLocal = d?.wifiInterface?.ipv6 ?: "N/A"
+            )
         }
     }
 }

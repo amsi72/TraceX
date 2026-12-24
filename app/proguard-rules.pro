@@ -25,3 +25,11 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-keep class com.tracex.app.shizuku.** { *; }
+-keepclassmembers class com.tracex.app.shizuku.ShizukuNeighborUserService {
+    public <init>();
+    public <init>(android.content.Context);
+}

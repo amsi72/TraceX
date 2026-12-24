@@ -15,8 +15,8 @@ android {
         applicationId = "com.tracex.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3"
+        versionCode = 8
+        versionName = "1.4"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -70,6 +70,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     lint {
@@ -108,4 +109,6 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.osmdroid)
     implementation(libs.google.material)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 }

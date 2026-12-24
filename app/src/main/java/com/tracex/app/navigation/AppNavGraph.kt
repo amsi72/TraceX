@@ -1,6 +1,8 @@
 package com.tracex.app.navigation
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -46,32 +48,58 @@ import com.tracex.app.ui.tools.WhoisScreen
 @Composable
 fun AppNavGraph(
     startRoute: String = "home",
+    externalRoute: String? = null,
+    onConsumeExternalRoute: () -> Unit = {},
     onChangeLanguage: (String) -> Unit
 ) {
     val nav = rememberNavController()
     val back: () -> Unit = { nav.popBackStack() }
+    val safeNavigate: (String) -> Unit = { target ->
+        runCatching {
+            nav.navigate(target) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    LaunchedEffect(externalRoute) {
+        if (!externalRoute.isNullOrBlank()) {
+            safeNavigate(externalRoute)
+            onConsumeExternalRoute()
+        }
+    }
 
     NavHost(navController = nav, startDestination = startRoute) {
         composable("home") {
-            HomeScreen(onNavigate = { nav.navigate(it) }, onChangeLanguage = onChangeLanguage)
+            HomeScreen(onNavigate = safeNavigate, onChangeLanguage = onChangeLanguage)
         }
         composable("permissions") { PermissionsScreen(onBack = back) }
         composable("tools_hub") {
-            ToolsHubScreen(onBack = back, onNavigate = { nav.navigate(it) })
+            ToolsHubScreen(onBack = back, onNavigate = safeNavigate)
         }
         composable("wifi_analyze") { WifiAnalyzeScreen(onBack = back) }
         composable("coverage_monitor") { CoverageMonitorScreen(onBack = back) }
-        composable("lan_scan") { LanScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
-        composable("subnet_scan") { SubnetScanScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
+        composable("lan_scan") { LanScanScreen(onBack = back, onNavigate = safeNavigate) }
+        composable("subnet_scan") { SubnetScanScreen(onBack = back, onNavigate = safeNavigate) }
         composable("discovery_hub") { DiscoveryHubScreen(onBack = back, initialTab = 0) }
         composable("bluetooth_scan") { DiscoveryHubScreen(onBack = back, initialTab = 2) }
         composable("upnp_scan") { UpnpScanScreen(onBack = back) }
         composable("bonjour_scan") { BonjourScanScreen(onBack = back) }
         composable("network_details") {
-            NetworkDetailsScreen(onBack = back, onOpenRouter = { gw -> nav.navigate("router/$gw") })
+            NetworkDetailsScreen(
+                onBack = back,
+                onOpenRouter = { gw ->
+                    val safeGw = gw.trim().takeIf { it.isNotBlank() && it != "N/A" && it != "0.0.0.0" } ?: "192.168.1.1"
+                    safeNavigate("router/${Uri.encode(safeGw)}")
+                }
+            )
+        }
+        composable("router") {
+            RouterConfigScreen(gatewayIp = "192.168.1.1", onBack = back)
         }
         composable("router/{gw}") { entry ->
-            RouterConfigScreen(gatewayIp = entry.arguments?.getString("gw") ?: "192.168.1.1", onBack = back)
+            val raw = entry.arguments?.getString("gw")?.let { Uri.decode(it) } ?: "192.168.1.1"
+            RouterConfigScreen(gatewayIp = raw, onBack = back)
         }
         composable("ip_tools_hub") { IpToolsHubScreen(onBack = back) }
         composable("ip_lookup") { IpLookupScreen(onBack = back) }
@@ -96,8 +124,8 @@ fun AppNavGraph(
         composable("net_stats") { NetStatsScreen(onBack = back) }
         composable("remote_hub") { RemoteHubScreen(onBack = back) }
         composable("dev_utils") { DevToolsScreen(onBack = back) }
-        composable("favorites") { FavoriteHostsScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
-        composable("shortcuts") { ShortcutManagerScreen(onBack = back, onNavigate = { nav.navigate(it) }) }
+        composable("favorites") { FavoriteHostsScreen(onBack = back, onNavigate = safeNavigate) }
+        composable("shortcuts") { ShortcutManagerScreen(onBack = back, onNavigate = safeNavigate) }
         composable("docs") { DocumentationScreen(onBack = back) }
         composable("licenses") { LicensesScreen(onBack = back) }
         composable("policy") {
@@ -107,13 +135,13 @@ fun AppNavGraph(
             )
         }
         composable("settings") {
-            SettingsScreen(onBack = back, onChangeLanguage = onChangeLanguage, onNavigate = { nav.navigate(it) })
+            SettingsScreen(onBack = back, onChangeLanguage = onChangeLanguage, onNavigate = safeNavigate)
         }
         composable("support") { SupportScreen(onClose = back) }
         composable("about") {
             AboutScreen(
                 onClose = back,
-                onOpenPrivacyPolicy = { nav.navigate("policy") }
+                onOpenPrivacyPolicy = { safeNavigate("policy") }
             )
         }
     }

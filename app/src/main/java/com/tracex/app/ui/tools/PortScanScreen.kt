@@ -85,26 +85,29 @@ fun PortScanScreen(onBack: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = host,
-                onValueChange = { host = it },
+                onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text(stringResource(R.string.host_or_ip)) },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = startPort,
-                    onValueChange = { startPort = it },
+                    onValueChange = { startPort = com.tracex.app.ui.components.sanitizeHostInput(it) },
                     label = { Text(stringResource(R.string.port_start)) },
                     singleLine = true,
+                    keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                     colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = endPort,
-                    onValueChange = { endPort = it },
+                    onValueChange = { endPort = com.tracex.app.ui.components.sanitizeHostInput(it) },
                     label = { Text(stringResource(R.string.port_end)) },
                     singleLine = true,
+                    keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                     colors = traceXOutlinedTextFieldColors(),
                     modifier = Modifier.weight(1f)
                 )

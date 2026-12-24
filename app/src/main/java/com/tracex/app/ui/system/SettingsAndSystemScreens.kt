@@ -287,9 +287,10 @@ fun FavoriteHostsScreen(
             )
             OutlinedTextField(
                 value = host,
-                onValueChange = { host = it },
+                onValueChange = { host = com.tracex.app.ui.components.sanitizeHostInput(it) },
                 label = { Text(stringResource(R.string.host_or_ip)) },
                 singleLine = true,
+                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
                 colors = traceXOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -492,7 +493,8 @@ fun LicensesScreen(onBack: () -> Unit) {
             "JSch (mwiede fork)" to "BSD-style License",
             "Apache Commons Net" to "Apache License 2.0",
             "Coil Compose" to "Apache License 2.0",
-            "osmdroid (OpenStreetMap)" to "Apache License 2.0"
+            "osmdroid (OpenStreetMap)" to "Apache License 2.0",
+            "Shizuku API (RikkaApps)" to "Apache License 2.0"
         )
     }
 
@@ -510,19 +512,63 @@ fun LicensesScreen(onBack: () -> Unit) {
     }
 }
 
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun PolicyWebViewScreen(url: String, onBack: () -> Unit) {
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.about_privacy), onBack) }) { padding ->
-        AndroidView(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = false
-                    webViewClient = WebViewClient()
-                    loadUrl(url)
+    val context = LocalContext.current
+    var progress by remember { mutableStateOf(10) }
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.about_privacy),
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = stringResource(R.string.open_external_browser)
+                        )
+                    }
                 }
-            },
-            onRelease = { it.destroy() }
-        )
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (progress in 1..99) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            AndroidView(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(android.graphics.Color.WHITE)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                progress = newProgress
+                            }
+                        }
+                        webViewClient = WebViewClient()
+                        loadUrl(url)
+                    }
+                },
+                onRelease = { it.destroy() }
+            )
+        }
     }
 }

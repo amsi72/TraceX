@@ -4,6 +4,9 @@ import android.content.Context
 import com.tracex.app.data.db.AppDatabase
 import com.tracex.app.data.db.LanDeviceEntity
 import com.tracex.app.data.oui.OuiLookup
+import com.tracex.app.shizuku.NeighborEntry
+import com.tracex.app.shizuku.ShizukuManager
+import com.tracex.app.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,7 +45,8 @@ data class LanScanProgress(
     val remainingCount: Int,
     val totalCount: Int,
     val hosts: List<LanHostResult>,
-    val isFinished: Boolean
+    val isFinished: Boolean,
+    val shizukuUsed: Boolean = false
 )
 
 class LanScannerEngine(private val context: Context) {
@@ -61,17 +65,50 @@ class LanScannerEngine(private val context: Context) {
         gatewayBssid: String = ""
     ): Flow<LanScanProgress> = flow {
         val targets = expandCidr(cidr).take(512)
-        val found = mutableListOf<LanHostResult>()
+        val targetSet = targets.toSet()
+        val foundByIp = linkedMapOf<String, LanHostResult>()
         val sem = Semaphore(48)
         var scanned = 0
         val dao = runCatching { AppDatabase.getInstance(context).lanDeviceDao() }.getOrNull()
-        val localMac = resolveLocalDeviceMac(localIp)
-        val neighCache = mutableMapOf<String, String>()
-        neighCache.putAll(readSafeNeighborTable())
 
-        emit(LanScanProgress(localIp.ifBlank { cidr }, targets.size, targets.size, emptyList(), false))
+        val shizukuReady = ShizukuManager.refreshStatus(context) == ShizukuStatus.READY
+        val shizukuLinkMacs = if (shizukuReady) ShizukuManager.queryLocalInterfaceMacs(context) else emptyMap()
+        val localMac = shizukuLinkMacs.entries
+            .firstOrNull { it.key.startsWith("wlan") || it.key.startsWith("eth") }?.value
+            ?: resolveLocalDeviceMac(localIp)
+
+        val neighEntries = mutableMapOf<String, NeighborEntry>()
+        if (shizukuReady) {
+            neighEntries.putAll(ShizukuManager.queryNeighbors(context))
+        }
+        readSafeNeighborTable().forEach { (ip, mac) ->
+            neighEntries.putIfAbsent(ip, NeighborEntry(ip, mac, "wlan0", "REACHABLE"))
+        }
+        var shizukuUsed = shizukuReady && (neighEntries.isNotEmpty() || shizukuLinkMacs.isNotEmpty())
+
+        emit(
+            LanScanProgress(
+                currentIp = localIp.ifBlank { cidr },
+                remainingCount = targets.size,
+                totalCount = targets.size,
+                hosts = emptyList(),
+                isFinished = false,
+                shizukuUsed = shizukuUsed
+            )
+        )
 
         targets.chunked(24).forEach { chunk ->
+            // Fire quick UDP/137 nudges first to force kernel ARP resolution on silent LAN devices
+            coroutineScope {
+                chunk.map { ip ->
+                    async(Dispatchers.IO) {
+                        sem.withPermit {
+                            triggerArpNudge(ip)
+                        }
+                    }
+                }.awaitAll()
+            }
+
             val chunkHits = coroutineScope {
                 chunk.map { ip ->
                     async(Dispatchers.IO) {
@@ -82,31 +119,75 @@ class LanScannerEngine(private val context: Context) {
                                 localMac = localMac,
                                 isGateway = ip == gatewayIp,
                                 gatewayBssid = gatewayBssid,
-                                neighMap = neighCache
+                                neighMap = neighEntries,
+                                shizukuActive = shizukuReady
                             )
                         }
                     }
                 }.awaitAll().filterNotNull()
             }
 
-            // Refresh neighbor table safely once newly pinged hosts appear
-            val updatedNeigh = readSafeNeighborTable()
-            if (updatedNeigh.isNotEmpty()) {
-                neighCache.putAll(updatedNeigh)
+            // Refresh Shizuku + local neighbor table after probing this chunk
+            if (shizukuReady) {
+                val fresh = ShizukuManager.queryNeighbors(context)
+                if (fresh.isNotEmpty()) {
+                    neighEntries.putAll(fresh)
+                    shizukuUsed = true
+                }
+            }
+            readSafeNeighborTable().forEach { (ip, mac) ->
+                neighEntries.putIfAbsent(ip, NeighborEntry(ip, mac, "wlan0", "REACHABLE"))
             }
 
-            val enrichedHits = chunkHits.map { h ->
-                if (h.mac == "N/D" && neighCache.containsKey(h.ip)) {
-                    val m = neighCache[h.ip]!!
-                    h.copy(mac = m, macSource = "Neighbor Cache", vendor = OuiLookup.lookup(m))
-                } else {
-                    h
+            chunkHits.forEach { h ->
+                val enriched = enrichWithNeighbor(h, neighEntries, shizukuReady)
+                foundByIp[enriched.ip] = enriched
+            }
+
+            // Include silent LAN devices present in the kernel ARP/neighbor table (firewalled phones/TVs/IoT)
+            neighEntries.values
+                .filter { it.ip in targetSet && it.state != "FAILED" && it.state != "INCOMPLETE" }
+                .forEach { entry ->
+                    val existing = foundByIp[entry.ip]
+                    if (existing == null) {
+                        val dnsName = runCatching {
+                            val c = InetAddress.getByName(entry.ip).canonicalHostName
+                            if (c != entry.ip) c else ""
+                        }.getOrDefault("")
+                        val isGw = entry.ip == gatewayIp
+                        val isLoc = entry.ip == localIp
+                        val mac = if (isGw && isValidMac(gatewayBssid)) gatewayBssid.uppercase(Locale.US) else entry.mac
+                        val src = if (shizukuReady) "Shizuku ARP (${entry.state})" else "Neighbor Cache"
+                        foundByIp[entry.ip] = LanHostResult(
+                            ip = entry.ip,
+                            hostname = dnsName.ifBlank { if (isGw) "Gateway" else if (isLoc) android.os.Build.MODEL ?: "Este dispositivo" else "" },
+                            mac = mac,
+                            macSource = src,
+                            vendor = OuiLookup.lookup(mac),
+                            latencyMs = 1L,
+                            isGateway = isGw,
+                            respondedPing = false,
+                            hasWeb = false,
+                            hasBonjour = dnsName.endsWith(".local", ignoreCase = true),
+                            hasIpv6 = isLoc,
+                            openPorts = emptyList()
+                        )
+                    } else if (!existing.mac.contains(":")) {
+                        foundByIp[entry.ip] = enrichWithNeighbor(existing, neighEntries, shizukuReady)
+                    }
+                }
+
+            // Re-enrich all previously found hosts if newly resolved in neighbor cache
+            foundByIp.keys.toList().forEach { ip ->
+                val cur = foundByIp[ip] ?: return@forEach
+                if (!cur.mac.contains(":") && neighEntries.containsKey(ip)) {
+                    foundByIp[ip] = enrichWithNeighbor(cur, neighEntries, shizukuReady)
                 }
             }
 
             scanned += chunk.size
-            found.addAll(enrichedHits)
-            enrichedHits.forEach { h ->
+            val sorted = foundByIp.values.sortedBy { ipToLong(it.ip) }
+            sorted.forEach { h ->
                 runCatching {
                     dao?.upsert(
                         LanDeviceEntity(
@@ -119,18 +200,42 @@ class LanScannerEngine(private val context: Context) {
                     )
                 }
             }
-            val sorted = found.sortedBy { ipToLong(it.ip) }
             emit(
                 LanScanProgress(
                     currentIp = localIp.ifBlank { cidr },
                     remainingCount = (targets.size - scanned).coerceAtLeast(0),
                     totalCount = targets.size,
                     hosts = sorted,
-                    isFinished = scanned >= targets.size
+                    isFinished = scanned >= targets.size,
+                    shizukuUsed = shizukuUsed
                 )
             )
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun enrichWithNeighbor(
+        host: LanHostResult,
+        neighMap: Map<String, NeighborEntry>,
+        shizukuReady: Boolean
+    ): LanHostResult {
+        if (host.mac.contains(":")) return host
+        val entry = neighMap[host.ip] ?: return host
+        return host.copy(
+            mac = entry.mac,
+            macSource = if (shizukuReady) "Shizuku ARP" else "Neighbor Cache",
+            vendor = OuiLookup.lookup(entry.mac)
+        )
+    }
+
+    private fun triggerArpNudge(ip: String) {
+        runCatching {
+            DatagramSocket().use { s ->
+                val addr = InetAddress.getByName(ip)
+                val tiny = byteArrayOf(0x00)
+                s.send(DatagramPacket(tiny, tiny.size, addr, 137))
+            }
+        }
+    }
 
     private fun probeHost(
         ip: String,
@@ -138,12 +243,13 @@ class LanScannerEngine(private val context: Context) {
         localMac: String?,
         isGateway: Boolean,
         gatewayBssid: String,
-        neighMap: Map<String, String>
+        neighMap: Map<String, NeighborEntry>,
+        shizukuActive: Boolean
     ): LanHostResult? {
         val rttRegex = Regex("""time=([0-9.]+)""")
         var parsedRttMs: Long? = null
-        val t0 = System.nanoTime()
         val pingOk = if (isLocal) {
+            parsedRttMs = 1L
             true
         } else {
             runCatching {
@@ -162,23 +268,36 @@ class LanScannerEngine(private val context: Context) {
                 }
             }.getOrDefault(false)
         }
-        val latencyMs = parsedRttMs ?: ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
 
-        val portsToCheck = if (pingOk || isGateway || isLocal) probePorts else listOf(80, 443, 22, 445)
+        val portsToCheck = if (pingOk || isGateway || isLocal || neighMap.containsKey(ip)) probePorts else listOf(80, 443, 22, 445)
         val openPorts = mutableListOf<Int>()
+        var fastestTcpMs: Long? = null
         for (port in portsToCheck) {
+            val tTcp = System.nanoTime()
             val open = runCatching {
                 Socket().use { s ->
                     s.connect(InetSocketAddress(ip, port), 140)
                     true
                 }
             }.getOrDefault(false)
-            if (open) openPorts.add(port)
+            if (open) {
+                val elapsed = ((System.nanoTime() - tTcp) / 1_000_000L).coerceAtLeast(1L)
+                if (fastestTcpMs == null || elapsed < fastestTcpMs!!) fastestTcpMs = elapsed
+                openPorts.add(port)
+            }
         }
 
-        if (!pingOk && openPorts.isEmpty() && !isGateway && !isLocal) return null
+        val inNeigh = neighMap.containsKey(ip) && neighMap[ip]?.state !in setOf("FAILED", "INCOMPLETE")
 
-        // Multi-protocol real MAC & hostname resolution (zero /proc/net/arp usage)
+        // Filter VPN phantom hosts: if Shizuku ARP table is active with real entries,
+        // a host that failed ICMP ping AND is absent from the kernel ARP table is a VPN artifact
+        if (!pingOk && !isGateway && !isLocal && !inNeigh) {
+            if (openPorts.isEmpty()) return null
+            if (shizukuActive && neighMap.isNotEmpty()) return null
+        }
+
+        val latencyMs = parsedRttMs ?: fastestTcpMs ?: 1L
+
         val nbResult = queryNetBiosNbstat(ip)
         val dnsName = runCatching {
             val canonical = InetAddress.getByName(ip).canonicalHostName
@@ -194,12 +313,13 @@ class LanScannerEngine(private val context: Context) {
         }
 
         val normalizedBssid = gatewayBssid.trim().uppercase(Locale.US)
+        val neighEntry = neighMap[ip]
         val (resolvedMac, macSource) = when {
             isGateway && isValidMac(normalizedBssid) -> normalizedBssid to "Wi-Fi BSSID"
-            isLocal && !localMac.isNullOrBlank() -> localMac to "Interface Local"
+            isLocal && !localMac.isNullOrBlank() -> localMac to if (shizukuActive) "Shizuku Link" else "Interface Local"
+            neighEntry != null && isValidMac(neighEntry.mac) -> neighEntry.mac to (if (shizukuActive) "Shizuku ARP" else "Neighbor Cache")
             !nbResult?.second.isNullOrBlank() -> nbResult!!.second to "NetBIOS NBSTAT"
-            neighMap.containsKey(ip) -> neighMap[ip]!! to "Neighbor Cache"
-            else -> "N/D" to "Android 11+ OS"
+            else -> "N/D" to "Android 11+ (Ative Shizuku)"
         }
 
         val vendor = if (isValidMac(resolvedMac)) OuiLookup.lookup(resolvedMac) else "N/D"
@@ -235,7 +355,7 @@ class LanScannerEngine(private val context: Context) {
                 0x00, 0x01
             )
             DatagramSocket().use { socket ->
-                socket.soTimeout = 240
+                socket.soTimeout = 220
                 val addr = InetAddress.getByName(ip)
                 socket.send(DatagramPacket(request, request.size, addr, 137))
                 val buf = ByteArray(512)

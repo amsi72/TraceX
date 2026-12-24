@@ -46,19 +46,27 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tracex.app.R
 import com.tracex.app.engine.NetStatsEngine
 import com.tracex.app.engine.UpdateChecker
+import com.tracex.app.shizuku.ShizukuManager
+import com.tracex.app.shizuku.ShizukuStatus
 import com.tracex.app.ui.components.TraceXTopBar
 import com.tracex.app.ui.theme.StatusGreen
 import com.tracex.app.ui.theme.traceXPrimaryButtonColors
+import androidx.compose.runtime.collectAsState
 
 @Composable
 fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var refreshTick by remember { mutableIntStateOf(0) }
+    val shizukuStatus by ShizukuManager.status.collectAsState()
 
     DisposableEffect(lifecycleOwner) {
+        ShizukuManager.init(context)
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ShizukuManager.refreshStatus(context)
+                refreshTick++
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -89,8 +97,9 @@ fun PermissionsScreen(onBack: () -> Unit) {
     val hasInstall = remember(refreshTick) {
         UpdateChecker.canInstallPackages(context)
     }
+    val hasShizuku = shizukuStatus == ShizukuStatus.READY
 
-    val grantedCount = listOf(hasLocation, hasPhone, hasBluetooth, hasOverlay, hasUsage, hasInstall).count { it }
+    val grantedCount = listOf(hasLocation, hasPhone, hasBluetooth, hasOverlay, hasUsage, hasInstall, hasShizuku).count { it }
 
     Scaffold(
         topBar = { TraceXTopBar(title = stringResource(R.string.menu_permissions), onBack = onBack) }
@@ -114,13 +123,25 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 Text(stringResource(R.string.perm_header), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.perm_count, grantedCount, 6),
+                    text = stringResource(R.string.perm_count, grantedCount, 7),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
+            PermissionCard(
+                title = stringResource(R.string.perm_shizuku_title),
+                desc = stringResource(R.string.perm_shizuku_desc),
+                granted = hasShizuku,
+                onAllow = {
+                    if (shizukuStatus == ShizukuStatus.NEEDS_PERMISSION) {
+                        ShizukuManager.requestPermission()
+                    } else {
+                        ShizukuManager.openShizukuAppOrStore(context)
+                    }
+                }
+            )
             PermissionCard(
                 title = stringResource(R.string.perm_location_title),
                 desc = stringResource(R.string.perm_location_desc),
@@ -133,6 +154,9 @@ fun PermissionsScreen(onBack: () -> Unit) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         reqs.add(Manifest.permission.NEARBY_WIFI_DEVICES)
                     }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        reqs.add(Manifest.permission.ACTIVITY_RECOGNITION)
+                    }
                     permLauncher.launch(reqs.toTypedArray())
                 }
             )
@@ -141,7 +165,10 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 desc = stringResource(R.string.perm_phone_desc),
                 granted = hasPhone,
                 onAllow = {
-                    val reqs = mutableListOf(Manifest.permission.READ_PHONE_STATE)
+                    val reqs = mutableListOf(
+                        Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.READ_PHONE_NUMBERS
+                    )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         reqs.add(Manifest.permission.POST_NOTIFICATIONS)
                     }

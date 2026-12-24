@@ -7,11 +7,14 @@ import android.net.NetworkCapabilities
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.telephony.CellIdentityNr
+import android.telephony.CellInfo
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
 import android.telephony.CellInfoWcdma
 import android.telephony.CellSignalStrengthNr
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import com.tracex.app.data.oui.OuiLookup
@@ -53,7 +56,32 @@ data class CellularSimInfo(
     val rsrqDb: String = "N/A",
     val cellId: String,
     val pci: String,
-    val earfcn: String
+    val earfcn: String,
+    // Extended full SIM & RF fields (v1.4)
+    val subscriptionId: Int = -1,
+    val simSlotIndex: Int = 0,
+    val displayName: String = "",
+    val carrierId: String = "N/A",
+    val isEmbedded: Boolean = false,
+    val isDefaultData: Boolean = false,
+    val isDefaultVoice: Boolean = false,
+    val isDefaultSms: Boolean = false,
+    val phoneNumber: String = "N/A",
+    val voiceNetworkType: String = "N/A",
+    val countryIso: String = "N/A",
+    val rssnrDb: String = "N/A",
+    val rssiDbm: String = "N/A",
+    val cqi: String = "N/A",
+    val asuLevel: String = "N/A",
+    val signalLevel: Int = 0,
+    val timingAdvance: String = "N/A",
+    val estimatedDistance: String = "N/A",
+    val tacLac: String = "N/A",
+    val eNodeBId: String = "N/A",
+    val sectorId: String = "N/A",
+    val bandInfo: String = "N/A",
+    val bandwidthMhz: String = "N/A",
+    val neighborCells: List<String> = emptyList()
 )
 
 data class FullNetworkDetails(
@@ -245,27 +273,48 @@ class NetworkInfoEngine(private val context: Context) {
         val result = mutableListOf<CellularSimInfo>()
         runCatching {
             val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-            val subs = sm?.activeSubscriptionInfoList.orEmpty()
+            val subs = sm?.activeSubscriptionInfoList.orEmpty().sortedBy { it.simSlotIndex }
+            val defDataId = SubscriptionManager.getDefaultDataSubscriptionId()
+            val defVoiceId = SubscriptionManager.getDefaultVoiceSubscriptionId()
+            val defSmsId = SubscriptionManager.getDefaultSmsSubscriptionId()
+
             if (subs.isEmpty()) {
-                result.add(extractSimInfo(tm, "SIM 1"))
+                result.add(extractSimInfo(tm, null, sm, "SIM 1", 0, defDataId, defVoiceId, defSmsId))
             } else {
                 subs.forEachIndexed { idx, sub ->
                     val subTm = tm.createForSubscriptionId(sub.subscriptionId)
-                    result.add(extractSimInfo(subTm, "SIM ${idx + 1}"))
+                    val slotNum = (sub.simSlotIndex + 1).coerceAtLeast(idx + 1)
+                    result.add(extractSimInfo(subTm, sub, sm, "SIM $slotNum", idx, defDataId, defVoiceId, defSmsId))
                 }
             }
         }.onFailure {
-            result.add(extractSimInfo(tm, "SIM 1"))
+            result.add(extractSimInfo(tm, null, null, "SIM 1", 0, -1, -1, -1))
         }
         return result
     }
 
     @SuppressLint("MissingPermission")
-    private fun extractSimInfo(tm: TelephonyManager, label: String): CellularSimInfo {
-        val opName = runCatching { tm.networkOperatorName }.getOrDefault("N/A").ifBlank { "N/A" }
-        val simOpName = runCatching { tm.simOperatorName }.getOrDefault("N/A").ifBlank { "N/A" }
+    private fun extractSimInfo(
+        tm: TelephonyManager,
+        sub: SubscriptionInfo?,
+        sm: SubscriptionManager?,
+        label: String,
+        slotIdx: Int,
+        defDataId: Int,
+        defVoiceId: Int,
+        defSmsId: Int
+    ): CellularSimInfo {
+        val subId = sub?.subscriptionId ?: -1
+        val opName = runCatching { tm.networkOperatorName }.getOrDefault("")
+            .ifBlank { sub?.carrierName?.toString().orEmpty() }
+            .ifBlank { "N/A" }
+        val simOpName = runCatching { tm.simOperatorName }.getOrDefault("")
+            .ifBlank { sub?.displayName?.toString().orEmpty() }
+            .ifBlank { "N/A" }
+        val displayName = sub?.displayName?.toString()?.takeIf { it.isNotBlank() } ?: opName
         val simIso = runCatching { tm.simCountryIso }.getOrDefault("").lowercase()
         val netIso = runCatching { tm.networkCountryIso }.getOrDefault("").lowercase()
+        val countryIso = (netIso.ifBlank { simIso }).uppercase().ifBlank { "N/A" }
         val simOp = runCatching { tm.simOperator }.getOrDefault("")
         val netOp = runCatching { tm.networkOperator }.getOrDefault("")
         val simMccMnc = if (simOp.length >= 5) {
@@ -276,6 +325,33 @@ class NetworkInfoEngine(private val context: Context) {
             val iso = if (netIso.isNotBlank()) " ($netIso)" else ""
             "${netOp.substring(0, 3)}/${netOp.substring(3)}$iso"
         } else "N/A"
+
+        val carrierId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val cid = runCatching { tm.simCarrierId }.getOrDefault(-1)
+            val cname = runCatching { tm.simCarrierIdName?.toString() }.getOrNull().orEmpty()
+            when {
+                cid > 0 && cname.isNotBlank() -> "$cname (#$cid)"
+                cid > 0 -> "#$cid"
+                else -> "N/A"
+            }
+        } else "N/A"
+
+        val isEmbedded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { sub?.isEmbedded == true }.getOrDefault(false)
+        } else false
+
+        val phoneNumber = runCatching {
+            val num = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && subId > 0 && sm != null ->
+                    sm.getPhoneNumber(subId)
+                else -> {
+                    @Suppress("DEPRECATION")
+                    sub?.number?.takeIf { it.isNotBlank() } ?: tm.line1Number
+                }
+            }
+            num?.trim()?.takeIf { it.isNotBlank() } ?: "N/A"
+        }.getOrDefault("N/A")
+
         val roaming = runCatching { tm.isNetworkRoaming }.getOrDefault(false)
         val dataState = when (runCatching { tm.dataState }.getOrDefault(-1)) {
             TelephonyManager.DATA_CONNECTED -> "Connected"
@@ -303,25 +379,29 @@ class NetworkInfoEngine(private val context: Context) {
             TelephonyManager.PHONE_TYPE_SIP -> "SIP"
             else -> "None"
         }
-        val netType = when (runCatching { tm.dataNetworkType }.getOrDefault(0)) {
-            TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
-            TelephonyManager.NETWORK_TYPE_LTE -> "4G LTE"
-            TelephonyManager.NETWORK_TYPE_HSPAP, TelephonyManager.NETWORK_TYPE_HSPA,
-            TelephonyManager.NETWORK_TYPE_HSDPA, TelephonyManager.NETWORK_TYPE_HSUPA -> "3G HSPA+"
-            TelephonyManager.NETWORK_TYPE_UMTS -> "3G UMTS"
-            TelephonyManager.NETWORK_TYPE_EDGE -> "2G EDGE"
-            TelephonyManager.NETWORK_TYPE_GPRS -> "2G GPRS"
-            TelephonyManager.NETWORK_TYPE_IWLAN -> "Wi-Fi Calling"
-            TelephonyManager.NETWORK_TYPE_CDMA, TelephonyManager.NETWORK_TYPE_1xRTT,
-            TelephonyManager.NETWORK_TYPE_EVDO_0, TelephonyManager.NETWORK_TYPE_EVDO_A, TelephonyManager.NETWORK_TYPE_EVDO_B -> "3G CDMA"
-            else -> if (opName != "N/A") "Mobile" else "N/A"
-        }
+        val dataNetCode = runCatching { tm.dataNetworkType }.getOrDefault(0)
+        val voiceNetCode = runCatching { tm.voiceNetworkType }.getOrDefault(0)
+        val netType = formatNetworkType(dataNetCode, opName != "N/A")
+        val voiceNetType = formatNetworkType(voiceNetCode, false)
 
         var dbm = Int.MIN_VALUE
         var rsrq = "N/A"
+        var rssnr = "N/A"
+        var rssi = "N/A"
+        var cqi = "N/A"
+        var asu = "N/A"
+        var sigLevel = 0
+        var taStr = "N/A"
+        var distStr = "N/A"
         var cellId = "N/A"
+        var eNodeB = "N/A"
+        var sector = "N/A"
+        var tacLac = "N/A"
         var pci = "N/A"
         var earfcn = "N/A"
+        var bandInfo = "N/A"
+        var bwMhz = "N/A"
+        val neighbors = mutableListOf<String>()
 
         val expectedMcc = netOp.takeIf { it.length >= 5 }?.substring(0, 3)
         val expectedMnc = netOp.takeIf { it.length >= 5 }?.substring(3)
@@ -330,61 +410,121 @@ class NetworkInfoEngine(private val context: Context) {
             val cells = tm.allCellInfo.orEmpty()
             val registeredCells = cells.filter { it.isRegistered }
             val matched = registeredCells.firstOrNull { cell ->
-                if (expectedMcc == null || expectedMnc == null) return@firstOrNull false
-                when {
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && cell is CellInfoNr -> {
-                        val id = cell.cellIdentity as? android.telephony.CellIdentityNr
-                        id?.mccString == expectedMcc && id.mncString == expectedMnc
-                    }
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoLte -> {
-                        cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
-                    }
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoWcdma -> {
-                        cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
-                    }
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoGsm -> {
-                        cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
-                    }
-                    else -> false
-                }
+                matchesMccMnc(cell, expectedMcc, expectedMnc)
             }
-            val slotIdx = label.filter { it.isDigit() }.toIntOrNull()?.minus(1) ?: 0
             val reg = matched ?: registeredCells.getOrNull(slotIdx) ?: if (slotIdx == 0) cells.firstOrNull() else null
+
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && reg is CellInfoNr -> {
                     val ss = reg.cellSignalStrength as? CellSignalStrengthNr
-                    dbm = ss?.dbm?.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
+                    dbm = ss?.ssRsrp?.takeIf { it in -145..-30 } ?: ss?.dbm?.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
                     rsrq = ss?.ssRsrq?.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
-                    val id = reg.cellIdentity as? android.telephony.CellIdentityNr
-                    cellId = id?.nci?.takeIf { it != Long.MAX_VALUE }?.toString() ?: "N/A"
+                    rssnr = ss?.ssSinr?.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
+                    asu = ss?.asuLevel?.takeIf { it in 0..99 }?.toString() ?: "N/A"
+                    sigLevel = ss?.level ?: 0
+                    val id = reg.cellIdentity as? CellIdentityNr
+                    val nci = id?.nci?.takeIf { it != Long.MAX_VALUE }
+                    if (nci != null) {
+                        cellId = nci.toString()
+                        eNodeB = "gNB ${(nci ushr 14)}"
+                        sector = (nci and 0x3FFFL).toString()
+                    }
+                    tacLac = id?.tac?.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                     pci = id?.pci?.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
-                    earfcn = id?.nrarfcn?.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    val nrArfcn = id?.nrarfcn?.takeIf { it != Int.MAX_VALUE }
+                    if (nrArfcn != null) {
+                        earfcn = nrArfcn.toString()
+                        bandInfo = nrArfcnToBand(nrArfcn)
+                    }
                 }
                 reg is CellInfoLte -> {
-                    dbm = reg.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
+                    val ss = reg.cellSignalStrength
+                    dbm = ss.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
+                    asu = ss.asuLevel.takeIf { it in 0..99 }?.toString() ?: "N/A"
+                    sigLevel = ss.level
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        rsrq = reg.cellSignalStrength.rsrq.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
+                        rsrq = ss.rsrq.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
+                        rssnr = ss.rssnr.takeIf { it != Int.MAX_VALUE }?.let { "$it dB" } ?: "N/A"
+                        cqi = ss.cqi.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                        val ta = ss.timingAdvance.takeIf { it != Int.MAX_VALUE && it >= 0 }
+                        if (ta != null) {
+                            taStr = "$ta"
+                            distStr = "~${ta * 78} m"
+                        }
                     }
-                    cellId = reg.cellIdentity.ci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        rssi = ss.rssi.takeIf { it in -145..-30 }?.let { "$it dBm" } ?: "N/A"
+                    }
+                    val ci = reg.cellIdentity.ci.takeIf { it != Int.MAX_VALUE }
+                    if (ci != null) {
+                        cellId = ci.toString()
+                        eNodeB = (ci ushr 8).toString()
+                        sector = (ci and 0xFF).toString()
+                    }
+                    tacLac = reg.cellIdentity.tac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                     pci = reg.cellIdentity.pci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
-                    earfcn = reg.cellIdentity.earfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    val earf = reg.cellIdentity.earfcn.takeIf { it != Int.MAX_VALUE }
+                    if (earf != null) {
+                        earfcn = earf.toString()
+                        bandInfo = earfcnToLteBand(earf)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val bw = reg.cellIdentity.bandwidth.takeIf { it != Int.MAX_VALUE && it > 0 }
+                        if (bw != null) {
+                            bwMhz = if (bw >= 1000) "${bw / 1000} MHz" else "$bw kHz"
+                        }
+                    }
                 }
                 reg is CellInfoWcdma -> {
                     dbm = reg.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
+                    asu = reg.cellSignalStrength.asuLevel.takeIf { it in 0..99 }?.toString() ?: "N/A"
+                    sigLevel = reg.cellSignalStrength.level
                     cellId = reg.cellIdentity.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    tacLac = reg.cellIdentity.lac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                     pci = reg.cellIdentity.psc.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                     earfcn = reg.cellIdentity.uarfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
                 reg is CellInfoGsm -> {
                     dbm = reg.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: Int.MIN_VALUE
+                    asu = reg.cellSignalStrength.asuLevel.takeIf { it in 0..99 }?.toString() ?: "N/A"
+                    sigLevel = reg.cellSignalStrength.level
                     cellId = reg.cellIdentity.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
+                    tacLac = reg.cellIdentity.lac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "N/A"
                 }
             }
+
             if (dbm == Int.MIN_VALUE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val ssList = tm.signalStrength?.cellSignalStrengths.orEmpty()
-                val fallbackDbm = ssList.firstOrNull()?.dbm
+                val fallback = ssList.firstOrNull()
+                val fallbackDbm = fallback?.dbm
                 if (fallbackDbm != null && fallbackDbm in -145..-30) {
                     dbm = fallbackDbm
+                    sigLevel = fallback.level
+                }
+            }
+
+            // Collect up to 6 neighbor cells for RF inspection
+            cells.filter { !it.isRegistered }.take(6).forEach { nc ->
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && nc is CellInfoNr -> {
+                        val id = nc.cellIdentity as? CellIdentityNr
+                        val nPci = id?.pci?.takeIf { it != Int.MAX_VALUE } ?: return@forEach
+                        val nDbm = nc.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: return@forEach
+                        val nArf = id.nrarfcn.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?"
+                        neighbors.add("5G NR • PCI $nPci • ARFCN $nArf • $nDbm dBm")
+                    }
+                    nc is CellInfoLte -> {
+                        val nPci = nc.cellIdentity.pci.takeIf { it != Int.MAX_VALUE } ?: return@forEach
+                        val nDbm = nc.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: return@forEach
+                        val nArf = nc.cellIdentity.earfcn.takeIf { it != Int.MAX_VALUE }
+                        val band = nArf?.let { earfcnToLteBand(it).substringBefore(" ") } ?: "LTE"
+                        neighbors.add("LTE $band • PCI $nPci • EARFCN ${nArf ?: "?"} • $nDbm dBm")
+                    }
+                    nc is CellInfoWcdma -> {
+                        val nPsc = nc.cellIdentity.psc.takeIf { it != Int.MAX_VALUE } ?: return@forEach
+                        val nDbm = nc.cellSignalStrength.dbm.takeIf { it in -145..-30 } ?: return@forEach
+                        neighbors.add("3G • PSC $nPsc • $nDbm dBm")
+                    }
                 }
             }
         }
@@ -405,8 +545,93 @@ class NetworkInfoEngine(private val context: Context) {
             rsrqDb = rsrq,
             cellId = cellId,
             pci = pci,
-            earfcn = earfcn
+            earfcn = earfcn,
+            subscriptionId = subId,
+            simSlotIndex = sub?.simSlotIndex ?: slotIdx,
+            displayName = displayName,
+            carrierId = carrierId,
+            isEmbedded = isEmbedded,
+            isDefaultData = subId > 0 && subId == defDataId,
+            isDefaultVoice = subId > 0 && subId == defVoiceId,
+            isDefaultSms = subId > 0 && subId == defSmsId,
+            phoneNumber = phoneNumber,
+            voiceNetworkType = voiceNetType,
+            countryIso = countryIso,
+            rssnrDb = rssnr,
+            rssiDbm = rssi,
+            cqi = cqi,
+            asuLevel = asu,
+            signalLevel = sigLevel,
+            timingAdvance = taStr,
+            estimatedDistance = distStr,
+            tacLac = tacLac,
+            eNodeBId = eNodeB,
+            sectorId = sector,
+            bandInfo = bandInfo,
+            bandwidthMhz = bwMhz,
+            neighborCells = neighbors
         )
+    }
+
+    private fun matchesMccMnc(cell: CellInfo, expectedMcc: String?, expectedMnc: String?): Boolean {
+        if (expectedMcc == null || expectedMnc == null) return false
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && cell is CellInfoNr -> {
+                val id = cell.cellIdentity as? CellIdentityNr
+                id?.mccString == expectedMcc && id.mncString == expectedMnc
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoLte ->
+                cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoWcdma ->
+                cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cell is CellInfoGsm ->
+                cell.cellIdentity.mccString == expectedMcc && cell.cellIdentity.mncString == expectedMnc
+            else -> false
+        }
+    }
+
+    private fun formatNetworkType(code: Int, fallbackMobile: Boolean): String = when (code) {
+        TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
+        TelephonyManager.NETWORK_TYPE_LTE -> "4G LTE"
+        TelephonyManager.NETWORK_TYPE_HSPAP, TelephonyManager.NETWORK_TYPE_HSPA,
+        TelephonyManager.NETWORK_TYPE_HSDPA, TelephonyManager.NETWORK_TYPE_HSUPA -> "3G HSPA+"
+        TelephonyManager.NETWORK_TYPE_UMTS -> "3G UMTS"
+        TelephonyManager.NETWORK_TYPE_EDGE -> "2G EDGE"
+        TelephonyManager.NETWORK_TYPE_GPRS -> "2G GPRS"
+        TelephonyManager.NETWORK_TYPE_IWLAN -> "Wi-Fi Calling"
+        TelephonyManager.NETWORK_TYPE_CDMA, TelephonyManager.NETWORK_TYPE_1xRTT,
+        TelephonyManager.NETWORK_TYPE_EVDO_0, TelephonyManager.NETWORK_TYPE_EVDO_A, TelephonyManager.NETWORK_TYPE_EVDO_B -> "3G CDMA"
+        else -> if (fallbackMobile) "Mobile" else "N/A"
+    }
+
+    private fun earfcnToLteBand(earfcn: Int): String = when (earfcn) {
+        in 0..599 -> "B1 (2100 MHz)"
+        in 600..1199 -> "B2 (1900 MHz)"
+        in 1200..1949 -> "B3 (1800 MHz)"
+        in 1950..2399 -> "B4 (1700/2100 MHz)"
+        in 2400..2649 -> "B5 (850 MHz)"
+        in 2750..3449 -> "B7 (2600 MHz)"
+        in 3450..3799 -> "B8 (900 MHz)"
+        in 5010..5179 -> "B12 (700 MHz)"
+        in 5180..5279 -> "B13 (700 MHz)"
+        in 6150..6449 -> "B20 (800 MHz)"
+        in 9210..9659 -> "B28 (700 MHz APT)"
+        in 37750..38249 -> "B38 (2600 MHz TDD)"
+        in 38650..39649 -> "B40 (2300 MHz TDD)"
+        in 39650..41589 -> "B41 (2500 MHz TDD)"
+        in 66436..67335 -> "B66 (1700/2100 MHz)"
+        else -> "EARFCN $earfcn"
+    }
+
+    private fun nrArfcnToBand(nrarfcn: Int): String = when (nrarfcn) {
+        in 422000..434000 -> "n1 (2100 MHz)"
+        in 361000..376000 -> "n3 (1800 MHz)"
+        in 151600..160600 -> "n28 (700 MHz)"
+        in 460000..480000 -> "n40 (2300 MHz)"
+        in 499200..537999 -> "n41 (2500 MHz)"
+        in 620000..653333 -> "n78 (3500 MHz)"
+        in 653334..680000 -> "n77 (3700 MHz)"
+        else -> "NR-ARFCN $nrarfcn"
     }
 
     private fun readRoutingTable(): List<String> {
@@ -448,34 +673,21 @@ class NetworkInfoEngine(private val context: Context) {
                         val parts = line.trim().split(Regex("""\s+"""))
                         if (parts.size >= 4) {
                             val proto = path.substringAfterLast("/").uppercase()
-                            out.add("$proto  ${parts[1]} -> ${parts[2]} [${parts[3]}]")
+                            out.add("$proto ${parts[1]} -> ${parts[2]} (st=${parts[3]})")
                         }
                     }
                 }
             }
         }
-        if (out.isEmpty()) {
-            out.add("Restrito pelo SELinux no Android 10+ sem root (interfaces ativas monitoradas via ConnectivityManager).")
-        }
         return out
     }
 
     companion object {
-        fun intToIp(ip: Int): String {
-            return "${ip and 0xFF}.${(ip shr 8) and 0xFF}.${(ip shr 16) and 0xFF}.${(ip shr 24) and 0xFF}"
-        }
-
-        fun prefixToMask(prefix: Int): String {
-            if (prefix <= 0 || prefix > 32) return "N/A"
-            val mask = -0x1 shl (32 - prefix)
-            return "${(mask ushr 24) and 0xFF}.${(mask ushr 16) and 0xFF}.${(mask ushr 8) and 0xFF}.${mask and 0xFF}"
-        }
-
-        fun frequencyToChannel(freq: Int): Int = when {
-            freq == 2484 -> 14
-            freq in 2412..2472 -> (freq - 2407) / 5
-            freq in 5170..5885 -> (freq - 5000) / 5
-            freq in 5955..7115 -> (freq - 5950) / 5
+        fun frequencyToChannel(freqMhz: Int): Int = when {
+            freqMhz == 2484 -> 14
+            freqMhz in 2412..2472 -> (freqMhz - 2407) / 5
+            freqMhz in 5170..5825 -> (freqMhz - 5000) / 5
+            freqMhz in 5955..7115 -> (freqMhz - 5950) / 5
             else -> 0
         }
 
@@ -483,8 +695,16 @@ class NetworkInfoEngine(private val context: Context) {
             if (seconds <= 0) return "N/A"
             val h = seconds / 3600
             val m = (seconds % 3600) / 60
-            val s = seconds % 60
-            return String.format("%02d:%02d:%02d", h, m, s)
+            return if (h > 0) "${h}h ${m}m" else "${m}m"
+        }
+
+        fun intToIp(ip: Int): String =
+            "${ip and 0xFF}.${(ip shr 8) and 0xFF}.${(ip shr 16) and 0xFF}.${(ip shr 24) and 0xFF}"
+
+        private fun prefixToMask(prefix: Int): String {
+            if (prefix <= 0 || prefix > 32) return "N/A"
+            val mask = -1 shl (32 - prefix)
+            return "${(mask ushr 24) and 0xFF}.${(mask ushr 16) and 0xFF}.${(mask ushr 8) and 0xFF}.${mask and 0xFF}"
         }
     }
 }

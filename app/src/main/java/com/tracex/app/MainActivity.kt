@@ -18,12 +18,16 @@ import androidx.core.content.ContextCompat
 import com.tracex.app.data.prefs.SettingsStore
 import com.tracex.app.navigation.AppNavGraph
 import com.tracex.app.navigation.TargetHostHolder
+import com.tracex.app.shizuku.ShizukuManager
 import com.tracex.app.ui.theme.AppThemeMode
 import com.tracex.app.ui.theme.TraceXTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+
+    private val externalRouteFlow = MutableStateFlow<String?>(null)
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -43,6 +47,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ShizukuManager.init(this)
         requestCorePermissions()
         handleIncomingIntent(intent)
 
@@ -51,11 +56,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings = remember { SettingsStore(applicationContext) }
             val themeMode by settings.themeMode.collectAsState(initial = AppThemeMode.DARK)
+            val pendingExternalRoute by externalRouteFlow.collectAsState()
             val scope = rememberCoroutineScope()
 
             TraceXTheme(themeMode = themeMode) {
                 AppNavGraph(
                     startRoute = initialRoute,
+                    externalRoute = pendingExternalRoute,
+                    onConsumeExternalRoute = { externalRouteFlow.value = null },
                     onChangeLanguage = { code ->
                         scope.launch {
                             settings.setLanguageCode(code)
@@ -71,6 +79,10 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+        val newRoute = intent.getStringExtra("route")?.takeIf { it.isNotBlank() }
+        if (newRoute != null) {
+            externalRouteFlow.value = newRoute
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -85,7 +97,8 @@ class MainActivity : ComponentActivity() {
         val required = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.READ_PHONE_STATE
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_PHONE_NUMBERS
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             required.add(Manifest.permission.POST_NOTIFICATIONS)
