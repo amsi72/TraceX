@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v144_dd_live_notice">Solo fuentes directas verificables: APIs Statuspage oficiales y sonda HTTP en vivo. Para los gráficos oficiales de reportes, toca Página real.</string>
+    <string name="v144_dd_open_real">Página real</string>
+    <string name="v144_dd_open_browser">Abrir en navegador</string>
+    <string name="v144_dd_source_official">API Oficial</string>
+    <string name="v144_dd_source_probe">Sonda HTTP en vivo</string>
+    <string name="v144_dd_source_none">Sin respuesta directa</string>
+    <string name="v144_speed_server_title">Servidor y Proveedor</string>
+    <string name="v144_speed_provider_auto">Auto</string>
+    <string name="v144_speed_provider_cf">Cloudflare</string>
+    <string name="v144_speed_provider_mlab">M-Lab</string>
+    <string name="v144_speed_provider_fast">Fast.com</string>
+    <string name="v144_speed_provider_ookla">Speedtest</string>
+    <string name="v144_speed_provider_mirrors">Mirrors</string>
+    <string name="v144_speed_filter_country">País</string>
+    <string name="v144_speed_filter_state">Estado</string>
+    <string name="v144_speed_filter_city">Ciudad</string>
+    <string name="v144_speed_all">Todos</string>
+    <string name="v144_speed_discover_mlab">Buscar servidores M-Lab</string>
+    <string name="v144_speed_measure_ping">Medir ping</string>
+    <string name="v144_speed_select">Seleccionar</string>
+    <string name="v144_speed_search_hint">Buscar proveedor, ciudad o país…</string>
+    <string name="v144_speed_web_note">Este proveedor usa su motor oficial en WebView para mostrar el resultado real sin aproximaciones.</string>
+    <string name="v144_speed_empty_servers">No hay servidores para los filtros seleccionados.</string>
+    <string name="v144_speed_open_external">Abrir externo</string>
+    <string name="v144_yt_mode_continuous">Continuo (240p → 4K)</string>
+    <string name="v144_yt_mode_youtube">YouTube</string>
+    <string name="v144_yt_url_hint">Enlace o ID del video de YouTube</string>
+    <string name="v144_yt_load">Cargar</string>
+    <string name="v144_yt_quality_label">Calidad real</string>
+    <string name="v144_yt_available_qualities">Resoluciones disponibles</string>
+    <string name="v144_yt_play_time">Tiempo de reproducción (ms)</string>
+    <string name="v144_yt_buffer_time">Tiempo de búfer (ms)</string>
+    <string name="v144_yt_running">En ejecución</string>
+    <string name="v144_yt_start">Iniciar prueba YouTube</string>
+    <string name="v144_yt_stop_save">Detener y guardar</string>
+    <string name="v144_yt_invalid_id">URL o ID de YouTube no válido.</string>
+    <string name="v144_yt_abr_note">El reproductor oficial de YouTube reporta la calidad real reproducida (ABR automático puede prevalecer en WebView).</string>
+</resources>

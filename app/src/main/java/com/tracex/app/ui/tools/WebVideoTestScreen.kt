@@ -125,6 +125,7 @@ fun WebVideoTestScreen(
 
     var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) } // 0 = Video, 1 = Web
     var videoSubTab by remember { mutableIntStateOf(0) } // 0 = Teste, 1 = Histórico, 2 = Estatísticas
+    var videoMode by remember { mutableIntStateOf(0) } // 0 = Contínuo (240p → 4K), 1 = YouTube
     var selectedDayMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var historyRecords by remember { mutableStateOf(historyStore.loadAll()) }
 
@@ -267,6 +268,7 @@ fun WebVideoTestScreen(
     fun startMultiTest() {
         stopMultiTest()
         videoSubTab = 0
+        videoMode = 0
         videoError = null
         totalPlayMs = 0L
         totalBufferMs = 0L
@@ -419,6 +421,39 @@ fun WebVideoTestScreen(
 
                 when (videoSubTab) {
                     0 -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                stringResource(R.string.v144_yt_mode_continuous),
+                                stringResource(R.string.v144_yt_mode_youtube)
+                            ).forEachIndexed { modeIdx, modeLabel ->
+                                FilterChip(
+                                    selected = videoMode == modeIdx,
+                                    onClick = {
+                                        if (videoMode != modeIdx) {
+                                            if (modeIdx == 1) stopMultiTest()
+                                            videoMode = modeIdx
+                                        }
+                                    },
+                                    label = { Text(modeLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    colors = traceXFilterChipColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (videoMode == 1) {
+                            YouTubeVideoTestTab(
+                                onSaveRecord = { record ->
+                                    historyStore.saveRecord(record)
+                                    historyRecords = historyStore.loadAll()
+                                    selectedDayMillis = System.currentTimeMillis()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
                         val currentTierLabel = tierResults.getOrNull(currentTierIdx)?.label ?: "240p"
                         LazyColumn(
                             modifier = Modifier.weight(1f),
@@ -704,6 +739,7 @@ fun WebVideoTestScreen(
                                     Text(if (isMultiTesting) stringResource(R.string.stop) else stringResource(R.string.wv_start_test))
                                 }
                             }
+                        }
                         }
                     }
 

@@ -390,6 +390,15 @@ fun HomeScreen(
         )
     }
 
+    var liveDdPage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    liveDdPage?.let { (pageTitle, pageUrl) ->
+        DowndetectorLivePageDialog(
+            title = pageTitle,
+            url = pageUrl,
+            onDismiss = { liveDdPage = null }
+        )
+    }
+
     selectedService?.let { svc ->
         AlertDialog(
             onDismissRequest = { selectedService = null },
@@ -454,14 +463,14 @@ fun HomeScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        val title = svc.name
+                        val url = svc.url
                         selectedService = null
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(svc.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
+                        liveDdPage = title to url
                     },
                     colors = traceXPrimaryButtonColors()
                 ) {
-                    Text(stringResource(R.string.dd_open_official))
+                    Text(stringResource(R.string.v144_dd_open_real))
                 }
             },
             dismissButton = {

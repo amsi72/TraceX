@@ -622,12 +622,33 @@ fun StatusHubTabContent(
 
         when (statusSubTab) {
             0 -> {
-                // Split Downdetector: Top = 8 Brasil services, Bottom = 8 Global services
+                var livePageTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+                livePageTarget?.let { (pageTitle, pageUrl) ->
+                    DowndetectorLivePageDialog(
+                        title = pageTitle,
+                        url = pageUrl,
+                        onDismiss = { livePageTarget = null }
+                    )
+                }
+                // Split Downdetector: Top = 8 Brasil services, Bottom = 8 Global services + real page viewer
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.v144_dd_live_notice),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                     item {
                         SplitDowndetectorHalf(
                             title = stringResource(R.string.dd_split_brasil),
@@ -635,12 +656,7 @@ fun StatusHubTabContent(
                             services = brServices.take(8),
                             onSelectService = onSelectService,
                             onOpenSite = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://downdetector.com.br/"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
+                                livePageTarget = "Downdetector Brasil" to "https://downdetector.com.br/"
                             }
                         )
                     }
@@ -651,12 +667,7 @@ fun StatusHubTabContent(
                             services = globalServices.take(8),
                             onSelectService = onSelectService,
                             onOpenSite = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://downdetector.com/"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
+                                livePageTarget = "Downdetector Global" to "https://downdetector.com/"
                             }
                         )
                     }

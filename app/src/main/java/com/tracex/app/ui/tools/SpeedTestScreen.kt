@@ -98,6 +98,40 @@ fun SpeedTestScreen(
     }
     var job by remember { mutableStateOf<Job?>(null) }
 
+    val serverPrefs = remember { com.tracex.app.data.prefs.SpeedServerPrefs(context) }
+    var serverList by remember { mutableStateOf(SpeedTestEngine.builtInServers) }
+    var selectedServer by remember {
+        val savedId = serverPrefs.loadSelectedServerId()
+        mutableStateOf(serverList.firstOrNull { it.id == savedId } ?: serverList.first())
+    }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var webProviderDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    if (showServerDialog) {
+        SpeedServerSelectorDialog(
+            servers = serverList,
+            selectedServer = selectedServer,
+            onUpdateServers = { updated ->
+                serverList = updated
+                updated.firstOrNull { it.id == selectedServer.id }?.let { selectedServer = it }
+            },
+            onSelect = { srv ->
+                selectedServer = srv
+                serverPrefs.saveSelectedServerId(srv.id)
+                progress = progress.copy(serverLabel = "${srv.name} (${srv.city})")
+            },
+            onDismiss = { showServerDialog = false }
+        )
+    }
+
+    webProviderDialog?.let { (t, u) ->
+        SpeedProviderWebDialog(
+            title = t,
+            url = u,
+            onDismiss = { webProviderDialog = null }
+        )
+    }
+
     LaunchedEffect(Unit) {
         val d = netEngine.collectDetails(false)
         activeNetworkName = when {
@@ -314,13 +348,56 @@ fun SpeedTestScreen(
                         }
 
                         item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                    .clickable(enabled = job?.isActive != true) { showServerDialog = true }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.v144_speed_server_title),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = selectedServer.name,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = selectedServer.locationLabel +
+                                            (selectedServer.lastPingMs?.let { " • %.0f ms".format(it) } ?: ""),
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.v144_speed_select),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        item {
                             Button(
                                 onClick = {
                                     if (job?.isActive == true) {
                                         job?.cancel()
+                                    } else if (selectedServer.isWebOnly && selectedServer.webUrl.isNotBlank()) {
+                                        webProviderDialog = selectedServer.name to selectedServer.webUrl
                                     } else {
+                                        val chosen = selectedServer
                                         job = scope.launch {
-                                            SpeedTestEngine.runSpeedTestFlow().collect { p ->
+                                            SpeedTestEngine.runSpeedTestFlow(chosen).collect { p ->
                                                 progress = p
                                                 if (p.phase == SpeedPhase.DONE && (p.downloadMbps > 0.0 || p.uploadMbps > 0.0)) {
                                                     db.speedRecordDao().insert(
