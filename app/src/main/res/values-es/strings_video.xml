@@ -3,7 +3,7 @@
     <string name="vt2_tab_test">Prueba</string>
     <string name="vt2_tab_history">Historial</string>
     <string name="vt2_tab_stats">Estadísticas</string>
-    <string name="vt2_multi_title">Prueba multirresolución (240p → 4K)</string>
+    <string name="vt2_multi_title">Prueba continua (240p → 4K)</string>
     <string name="vt2_col_res">Res.</string>
     <string name="vt2_col_play">Play</string>
     <string name="vt2_col_buffer">Búfer</string>
@@ -18,7 +18,7 @@
     <string name="vt2_summary_none">Ninguna fluida</string>
     <string name="vt2_summary_play">Play total</string>
     <string name="vt2_summary_buffer">Búfer total</string>
-    <string name="vt2_testing_tier">Probando %1$s (%2$d/%3$d)…</string>
+    <string name="vt2_testing_tier">Probando %1$s (%2$d/%3$d) • %4$ds/%5$ds</string>
     <string name="vt2_empty_history">No hay pruebas registradas en esta fecha.</string>
     <string name="vt2_empty_stats">Sin datos estadísticos en esta fecha.</string>
     <string name="vt2_metric_buffer">Tiempo de búfer</string>
@@ -32,5 +32,9 @@
     <string name="vt2_avg_throughput">Velocidad media</string>
     <string name="vt2_rerun">Repetir prueba</string>
     <string name="vt2_pick_date">Seleccionar fecha</string>
-    <string name="vt2_tier_duration">~3 s máx. por resolución</string>
+    <string name="vt2_tier_duration">6–8 s continuos por resolución (~46 s total)</string>
+    <string name="vt2_continuous_loop">Repetir ciclos continuamente</string>
+    <string name="vt2_continuous_loop_desc">Reinicia 240p → 4K tras completar cada batería</string>
+    <string name="vt2_cycle_badge">Ciclo #%1$d</string>
+    <string name="vt2_current_tier_progress">Nivel actual: %1$s (%2$.1f / %3$.0f s)</string>
 </resources>

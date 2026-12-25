@@ -247,9 +247,9 @@ fun AboutScreen(
 
             Spacer(Modifier.height(20.dp))
             Image(
-                painter = painterResource(R.drawable.ic_amsi72_logo),
+                painter = painterResource(R.drawable.ic_amsi72_logo_72),
                 contentDescription = "AMSI72",
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
             )
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.about_made_with), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

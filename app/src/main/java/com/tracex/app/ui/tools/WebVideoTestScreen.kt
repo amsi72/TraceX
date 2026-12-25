@@ -147,6 +147,10 @@ fun WebVideoTestScreen(
         )
     }
     var currentTierIdx by remember { mutableIntStateOf(0) }
+    var currentTierElapsedMs by remember { mutableLongStateOf(0L) }
+    var currentTierDurationMs by remember { mutableLongStateOf(6000L) }
+    var cycleNumber by remember { mutableIntStateOf(0) }
+    var continuousLoop by remember { mutableStateOf(false) }
     var totalPlayMs by remember { mutableLongStateOf(0L) }
     var totalBufferMs by remember { mutableLongStateOf(0L) }
     var bestResolution by remember { mutableStateOf("—") }
@@ -154,7 +158,7 @@ fun WebVideoTestScreen(
     var rawProgress by remember { mutableFloatStateOf(0f) }
     val animProgress by animateFloatAsState(rawProgress, tween(280), label = "videoTierProgress")
     var videoError by remember { mutableStateOf<String?>(null) }
-    val spikeHistory = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.06f) } } }
+    val spikeHistory = remember { mutableStateListOf<Float>().apply { repeat(28) { add(0.06f) } } }
 
     // Persistent custom Web Test URL state
     val savedCustomUrl by settings.webTestCustomUrl.collectAsState(initial = "")
@@ -268,18 +272,25 @@ fun WebVideoTestScreen(
         totalBufferMs = 0L
         bestResolution = "—"
         currentBitrateMbps = 0.0
-        rawProgress = 0.02f
+        rawProgress = 0.01f
         currentTierIdx = 0
+        currentTierElapsedMs = 0L
+        currentTierDurationMs = WebVideoTestEngine.resolutionTiers.first().durationMs
+        cycleNumber = 1
         tierResults = WebVideoTestEngine.resolutionTiers.map {
             VideoTierResult(label = it.label, targetBitrateMbps = it.targetBitrateMbps)
         }
         isMultiTesting = true
         startVisiblePlayer(streamMirrorIdx)
 
+        val loopMode = continuousLoop
         testJob = scope.launch {
-            WebVideoTestEngine.runMultiResolutionTestFlow().collect { progress ->
+            WebVideoTestEngine.runMultiResolutionTestFlow(continuousLoop = loopMode).collect { progress ->
                 tierResults = progress.tiers
                 currentTierIdx = progress.currentTierIndex
+                currentTierElapsedMs = progress.currentTierElapsedMs
+                currentTierDurationMs = progress.currentTierDurationMs
+                cycleNumber = progress.cycleNumber
                 totalPlayMs = progress.totalPlayMs
                 totalBufferMs = progress.totalBufferMs
                 bestResolution = progress.bestResolution
@@ -289,7 +300,7 @@ fun WebVideoTestScreen(
                 spikeHistory.addAll(progress.spikeHistory)
                 if (progress.error != null) videoError = progress.error
 
-                if (progress.isFinished) {
+                if (progress.isCycleCompleted) {
                     val (netType, netName) = WebVideoTestEngine.detectNetworkInfo(context)
                     val testedTiers = progress.tiers.filter { it.achievedMbps > 0.0 }
                     val avgMbps = if (testedTiers.isNotEmpty()) testedTiers.map { it.achievedMbps }.average() else 0.0
@@ -307,6 +318,8 @@ fun WebVideoTestScreen(
                     historyStore.saveRecord(record)
                     historyRecords = historyStore.loadAll()
                     selectedDayMillis = System.currentTimeMillis()
+                }
+                if (progress.isFinished) {
                     isMultiTesting = false
                     releasePlayer()
                 }
@@ -543,7 +556,9 @@ fun WebVideoTestScreen(
                                                     R.string.vt2_testing_tier,
                                                     currentTierLabel,
                                                     currentTierIdx + 1,
-                                                    tierResults.size
+                                                    tierResults.size,
+                                                    (currentTierElapsedMs / 1000L).toInt(),
+                                                    (currentTierDurationMs / 1000L).toInt()
                                                 )
                                             } else {
                                                 stringResource(R.string.vt2_multi_title)
@@ -554,7 +569,8 @@ fun WebVideoTestScreen(
                                         )
                                         Text(
                                             text = if (currentBitrateMbps > 0.0) {
-                                                "%.1f Mbps • %s".format(currentBitrateMbps, currentTierLabel)
+                                                val cycleTag = if (continuousLoop && cycleNumber > 0) " • ${stringResource(R.string.vt2_cycle_badge, cycleNumber)}" else ""
+                                                "%.1f Mbps • %s%s".format(currentBitrateMbps, currentTierLabel, cycleTag)
                                             } else {
                                                 stringResource(R.string.vt2_tier_duration)
                                             },
@@ -567,10 +583,77 @@ fun WebVideoTestScreen(
                             }
 
                             item {
-                                LinearProgressIndicator(
-                                    progress = { animProgress.coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    LinearProgressIndicator(
+                                        progress = { animProgress.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                                    )
+                                    if (isMultiTesting) {
+                                        val tierFrac = (currentTierElapsedMs.toFloat() / currentTierDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.vt2_current_tier_progress,
+                                                    currentTierLabel,
+                                                    currentTierElapsedMs / 1000f,
+                                                    currentTierDurationMs / 1000f
+                                                ),
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            if (continuousLoop && cycleNumber > 0) {
+                                                Text(
+                                                    text = stringResource(R.string.vt2_cycle_badge, cycleNumber),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = StatusAmber
+                                                )
+                                            }
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { tierFrac },
+                                            color = StatusGreen,
+                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp))
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.vt2_continuous_loop),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.vt2_continuous_loop_desc),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    androidx.compose.material3.Switch(
+                                        checked = continuousLoop,
+                                        enabled = !isMultiTesting,
+                                        onCheckedChange = { continuousLoop = it },
+                                        colors = com.tracex.app.ui.theme.traceXSwitchColors()
+                                    )
+                                }
                             }
 
                             item {

@@ -43,7 +43,7 @@ enum class VideoTierStatus {
 data class VideoTierSpec(
     val label: String,
     val targetBitrateMbps: Double,
-    val maxWindowMs: Long = 3200L
+    val durationMs: Long = 6000L
 )
 
 data class VideoTierResult(
@@ -52,7 +52,9 @@ data class VideoTierResult(
     val playTimeMs: Long = 0L,
     val bufferTimeMs: Long = 0L,
     val achievedMbps: Double = 0.0,
-    val status: VideoTierStatus = VideoTierStatus.PENDING
+    val status: VideoTierStatus = VideoTierStatus.PENDING,
+    val minMbps: Double = 0.0,
+    val maxMbps: Double = 0.0
 )
 
 data class VideoTestRecord(
@@ -70,12 +72,16 @@ data class VideoTestRecord(
 data class MultiResStreamProgress(
     val tiers: List<VideoTierResult>,
     val currentTierIndex: Int,
+    val currentTierElapsedMs: Long,
+    val currentTierDurationMs: Long,
     val totalPlayMs: Long,
     val totalBufferMs: Long,
     val bestResolution: String,
     val currentBitrateMbps: Double,
     val progressFraction: Float,
     val spikeHistory: List<Float>,
+    val cycleNumber: Int,
+    val isCycleCompleted: Boolean,
     val isFinished: Boolean,
     val error: String? = null
 )
@@ -90,19 +96,20 @@ object WebVideoTestEngine {
         "https://g1.globo.com"
     )
 
+    // Sustained test windows (~46 s full ascending pass from lowest 240p to highest 2160p 4K)
     val resolutionTiers = listOf(
-        VideoTierSpec("240p", 0.40, 2600L),
-        VideoTierSpec("360p", 0.75, 2800L),
-        VideoTierSpec("480p", 1.50, 3000L),
-        VideoTierSpec("720p", 3.50, 3200L),
-        VideoTierSpec("1080p", 6.00, 3200L),
-        VideoTierSpec("1440p", 12.00, 3200L),
-        VideoTierSpec("2160p", 25.00, 3400L)
+        VideoTierSpec("240p", 0.40, 6000L),
+        VideoTierSpec("360p", 0.75, 6000L),
+        VideoTierSpec("480p", 1.50, 6000L),
+        VideoTierSpec("720p", 3.50, 6000L),
+        VideoTierSpec("1080p", 6.00, 7000L),
+        VideoTierSpec("1440p", 12.00, 7500L),
+        VideoTierSpec("2160p", 25.00, 8000L)
     )
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -178,190 +185,238 @@ object WebVideoTestEngine {
     }
 
     /**
-     * Sequential multi-resolution adaptive streaming test (240p -> 360p -> 480p -> 720p -> 1080p -> 1440p -> 2160p).
-     * Each tier runs a time-boxed (~2.6-3.4s max) real HTTPS media byte stream measuring startup/play time
-     * (time to buffer ~2 s of that tier's bitrate), stall/buffer time beyond real-time budget,
-     * achieved Mbps, and pass/fail status.
+     * Continuous ascending multi-resolution streaming test (240p -> 360p -> 480p -> 720p -> 1080p -> 1440p -> 2160p).
+     * Each tier runs a sustained real HTTPS download window (6-8 s) so fast connections don't end prematurely.
+     * Multiple sequential chunks are downloaded inside the window to compute true avg/min/max/instant Mbps,
+     * play time, and stall/buffer time. When continuousLoop is true, the ascending cycle repeats until cancelled.
      */
-    fun runMultiResolutionTestFlow(): Flow<MultiResStreamProgress> = flow {
-        val tiersState = resolutionTiers.map {
-            VideoTierResult(label = it.label, targetBitrateMbps = it.targetBitrateMbps, status = VideoTierStatus.PENDING)
-        }.toMutableList()
-        val spikes = MutableList(24) { 0.06f }
-        var totalPlayMs = 0L
-        var totalBufferMs = 0L
-        var bestSmooth = "—"
-        var lastMbps = 0.0
+    fun runMultiResolutionTestFlow(continuousLoop: Boolean = false): Flow<MultiResStreamProgress> = flow {
+        val totalCycleDurationMs = resolutionTiers.sumOf { it.durationMs }.toFloat().coerceAtLeast(1f)
+        val spikes = MutableList(28) { 0.06f }
+        var cycle = 0
 
-        val playbackWindowSec = 2.0
+        while (currentCoroutineContext().isActive) {
+            cycle++
+            val tiersState = resolutionTiers.map {
+                VideoTierResult(label = it.label, targetBitrateMbps = it.targetBitrateMbps, status = VideoTierStatus.PENDING)
+            }.toMutableList()
+            var totalPlayMs = 0L
+            var totalBufferMs = 0L
+            var bestSmooth = "—"
+            var lastMbps = 0.0
+            var elapsedBeforeTierMs = 0L
 
-        emit(
-            MultiResStreamProgress(
-                tiers = tiersState.toList(),
-                currentTierIndex = 0,
-                totalPlayMs = 0L,
-                totalBufferMs = 0L,
-                bestResolution = bestSmooth,
-                currentBitrateMbps = 0.0,
-                progressFraction = 0.02f,
-                spikeHistory = spikes.toList(),
-                isFinished = false
-            )
-        )
-
-        for (i in resolutionTiers.indices) {
-            if (!currentCoroutineContext().isActive) break
-            val spec = resolutionTiers[i]
-            tiersState[i] = tiersState[i].copy(status = VideoTierStatus.TESTING)
             emit(
                 MultiResStreamProgress(
                     tiers = tiersState.toList(),
-                    currentTierIndex = i,
-                    totalPlayMs = totalPlayMs,
-                    totalBufferMs = totalBufferMs,
+                    currentTierIndex = 0,
+                    currentTierElapsedMs = 0L,
+                    currentTierDurationMs = resolutionTiers.first().durationMs,
+                    totalPlayMs = 0L,
+                    totalBufferMs = 0L,
                     bestResolution = bestSmooth,
-                    currentBitrateMbps = lastMbps,
-                    progressFraction = i.toFloat() / resolutionTiers.size.toFloat(),
+                    currentBitrateMbps = 0.0,
+                    progressFraction = 0.01f,
                     spikeHistory = spikes.toList(),
+                    cycleNumber = cycle,
+                    isCycleCompleted = false,
                     isFinished = false
                 )
             )
 
-            // Target bytes representing 2 seconds of video at this tier's bitrate
-            val targetBytes = ((spec.targetBitrateMbps * 1_000_000.0 / 8.0) * playbackWindowSec).toLong().coerceAtLeast(100_000L)
-            val downloadCapBytes = targetBytes.coerceAtMost(10_000_000L)
-            val endpoints = listOf(
-                "https://speed.cloudflare.com/__down?bytes=$downloadCapBytes&t=${System.nanoTime()}",
-                "https://proof.ovh.net/files/10Mb.dat"
-            )
-
-            val tStart = System.nanoTime()
-            var readBytes = 0L
-            var firstChunkMs = 0L
-            var ok = false
-            var timedOut = false
-
-            for (ep in endpoints) {
+            for (i in resolutionTiers.indices) {
                 if (!currentCoroutineContext().isActive) break
-                val succeeded = runCatching {
-                    val req = Request.Builder()
-                        .url(ep)
-                        .header("Cache-Control", "no-cache, no-store")
-                        .build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@runCatching false
-                        val body = resp.body ?: return@runCatching false
-                        body.byteStream().use { ins ->
-                            val buf = ByteArray(16 * 1024)
-                            var lastEmitNs = System.nanoTime()
-                            while (readBytes < downloadCapBytes && currentCoroutineContext().isActive) {
-                                val r = ins.read(buf)
-                                if (r <= 0) break
-                                readBytes += r
-                                val nowNs = System.nanoTime()
-                                val elapsedSoFarMs = (nowNs - tStart) / 1_000_000L
-                                if (firstChunkMs == 0L) {
-                                    firstChunkMs = elapsedSoFarMs.coerceAtLeast(1L)
-                                }
-                                if (elapsedSoFarMs >= spec.maxWindowMs) {
-                                    timedOut = true
-                                    break
-                                }
-                                if ((nowNs - lastEmitNs) > 220_000_000L) {
-                                    val sec = (elapsedSoFarMs / 1000.0).coerceAtLeast(0.05)
-                                    val instMbps = (readBytes * 8.0) / sec / 1_000_000.0
-                                    lastMbps = instMbps
-                                    spikes.removeAt(0)
-                                    spikes.add((instMbps.toFloat() / 30f).coerceIn(0.08f, 0.96f))
-                                    val tierFrac = (readBytes.toFloat() / downloadCapBytes.toFloat()).coerceIn(0f, 1f)
-                                    emit(
-                                        MultiResStreamProgress(
-                                            tiers = tiersState.toList(),
-                                            currentTierIndex = i,
-                                            totalPlayMs = totalPlayMs + elapsedSoFarMs,
-                                            totalBufferMs = totalBufferMs,
-                                            bestResolution = bestSmooth,
-                                            currentBitrateMbps = instMbps,
-                                            progressFraction = (i + tierFrac) / resolutionTiers.size.toFloat(),
-                                            spikeHistory = spikes.toList(),
-                                            isFinished = false
-                                        )
-                                    )
-                                    lastEmitNs = nowNs
-                                }
-                            }
-                        }
-                        readBytes > 16_384L
-                    }
-                }.getOrDefault(false)
-                if (succeeded) {
-                    ok = true
-                    break
+                val spec = resolutionTiers[i]
+                tiersState[i] = tiersState[i].copy(status = VideoTierStatus.TESTING)
+
+                // Request size scales smoothly with tier bitrate so higher tiers sustain higher socket pressure
+                val chunkBytes = when {
+                    spec.targetBitrateMbps >= 20.0 -> 8_000_000L
+                    spec.targetBitrateMbps >= 10.0 -> 5_000_000L
+                    spec.targetBitrateMbps >= 5.0 -> 3_000_000L
+                    spec.targetBitrateMbps >= 1.5 -> 1_500_000L
+                    else -> 750_000L
                 }
-            }
 
-            if (!currentCoroutineContext().isActive) break
+                val tTierStart = System.nanoTime()
+                var totalBytes = 0L
+                var firstChunkMs = 0L
+                var minInstMbps = Double.MAX_VALUE
+                var maxInstMbps = 0.0
+                var windowSamples = 0
+                var stalledMs = 0L
+                var lastEmitNs = tTierStart
+                var lastEmitBytes = 0L
+                var anyChunkOk = false
+                var failedConsecutive = 0
 
-            val elapsedMs = ((System.nanoTime() - tStart) / 1_000_000L).coerceAtLeast(1L)
-            val achievedMbps = if (readBytes > 0) (readBytes * 8.0) / (elapsedMs / 1000.0) / 1_000_000.0 else 0.0
-            lastMbps = achievedMbps
+                while (currentCoroutineContext().isActive) {
+                    val elapsedMs = (System.nanoTime() - tTierStart) / 1_000_000L
+                    if (elapsedMs >= spec.durationMs) break
+                    if (failedConsecutive >= 2 && !anyChunkOk) break
 
-            // Estimate play/buffer time against 2s real-time playback window
-            val realTimeBudgetMs = (playbackWindowSec * 1000.0).toLong()
-            val projectedForFullTierMs = if (achievedMbps > 0.05) {
-                ((targetBytes * 8.0) / (achievedMbps * 1_000_000.0) * 1000.0).toLong()
-            } else {
-                realTimeBudgetMs + 4000L
-            }
-            val tierPlayMs = if (!ok) 0L else minOf(elapsedMs, realTimeBudgetMs).coerceAtLeast(firstChunkMs.coerceAtLeast(1L))
-            val tierBufferMs = if (!ok) {
-                spec.maxWindowMs
-            } else if (projectedForFullTierMs > realTimeBudgetMs) {
-                (projectedForFullTierMs - realTimeBudgetMs).coerceAtMost(9999L)
-            } else {
-                0L
-            }
+                    val endpoints = listOf(
+                        "https://speed.cloudflare.com/__down?bytes=$chunkBytes&t=${System.nanoTime()}",
+                        "https://proof.ovh.net/files/10Mb.dat"
+                    )
+                    var chunkSucceeded = false
+                    for (ep in endpoints) {
+                        if (!currentCoroutineContext().isActive) break
+                        val ok = runCatching {
+                            val req = Request.Builder()
+                                .url(ep)
+                                .header("Cache-Control", "no-cache, no-store")
+                                .build()
+                            client.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) return@runCatching false
+                                val body = resp.body ?: return@runCatching false
+                                var readThisReq = 0L
+                                body.byteStream().use { ins ->
+                                    val buf = ByteArray(16 * 1024)
+                                    while (currentCoroutineContext().isActive) {
+                                        val nowNs = System.nanoTime()
+                                        val tierElapsedMs = (nowNs - tTierStart) / 1_000_000L
+                                        if (tierElapsedMs >= spec.durationMs) break
 
-            val status = when {
-                !ok -> VideoTierStatus.FAIL
-                achievedMbps >= spec.targetBitrateMbps * 1.15 && !timedOut -> VideoTierStatus.SMOOTH
-                achievedMbps >= spec.targetBitrateMbps * 0.72 -> VideoTierStatus.STALL
-                else -> VideoTierStatus.FAIL
-            }
+                                        val r = ins.read(buf)
+                                        if (r <= 0) break
+                                        readThisReq += r
+                                        totalBytes += r
 
-            if (status == VideoTierStatus.SMOOTH) {
-                bestSmooth = spec.label
-            }
+                                        if (firstChunkMs == 0L) {
+                                            firstChunkMs = tierElapsedMs.coerceAtLeast(1L)
+                                        }
 
-            totalPlayMs += tierPlayMs
-            totalBufferMs += tierBufferMs
+                                        val dtSinceEmitNs = nowNs - lastEmitNs
+                                        if (dtSinceEmitNs >= 250_000_000L) {
+                                            val dtSec = (dtSinceEmitNs / 1_000_000_000.0).coerceAtLeast(0.05)
+                                            val deltaBytes = (totalBytes - lastEmitBytes).coerceAtLeast(0L)
+                                            val instMbps = (deltaBytes * 8.0) / dtSec / 1_000_000.0
+                                            if (instMbps > 0.02) {
+                                                lastMbps = instMbps
+                                                if (instMbps < minInstMbps) minInstMbps = instMbps
+                                                if (instMbps > maxInstMbps) maxInstMbps = instMbps
+                                                windowSamples++
+                                                // Count sub-budget interval as live stall/rebuffering
+                                                if (instMbps < spec.targetBitrateMbps) {
+                                                    val deficitFrac = (1.0 - (instMbps / spec.targetBitrateMbps)).coerceIn(0.0, 1.0)
+                                                    stalledMs += ((dtSinceEmitNs / 1_000_000L) * deficitFrac).toLong()
+                                                }
+                                            }
+                                            val avgSoFarMbps = (totalBytes * 8.0) / ((tierElapsedMs / 1000.0).coerceAtLeast(0.1)) / 1_000_000.0
+                                            tiersState[i] = tiersState[i].copy(
+                                                playTimeMs = (tierElapsedMs - stalledMs).coerceAtLeast(0L),
+                                                bufferTimeMs = stalledMs,
+                                                achievedMbps = avgSoFarMbps,
+                                                status = VideoTierStatus.TESTING
+                                            )
+                                            spikes.removeAt(0)
+                                            spikes.add((instMbps.toFloat() / 35f).coerceIn(0.06f, 0.98f))
+                                            val overallFrac = ((elapsedBeforeTierMs + tierElapsedMs).toFloat() / totalCycleDurationMs).coerceIn(0f, 1f)
+                                            emit(
+                                                MultiResStreamProgress(
+                                                    tiers = tiersState.toList(),
+                                                    currentTierIndex = i,
+                                                    currentTierElapsedMs = tierElapsedMs.coerceAtMost(spec.durationMs),
+                                                    currentTierDurationMs = spec.durationMs,
+                                                    totalPlayMs = totalPlayMs + (tierElapsedMs - stalledMs).coerceAtLeast(0L),
+                                                    totalBufferMs = totalBufferMs + stalledMs,
+                                                    bestResolution = bestSmooth,
+                                                    currentBitrateMbps = instMbps,
+                                                    progressFraction = overallFrac,
+                                                    spikeHistory = spikes.toList(),
+                                                    cycleNumber = cycle,
+                                                    isCycleCompleted = false,
+                                                    isFinished = false
+                                                )
+                                            )
+                                            lastEmitNs = nowNs
+                                            lastEmitBytes = totalBytes
+                                        }
+                                    }
+                                }
+                                readThisReq > 8_192L
+                            }
+                        }.getOrDefault(false)
+                        if (ok) {
+                            chunkSucceeded = true
+                            anyChunkOk = true
+                            failedConsecutive = 0
+                            break
+                        }
+                    }
+                    if (!chunkSucceeded) {
+                        failedConsecutive++
+                    }
+                }
 
-            tiersState[i] = VideoTierResult(
-                label = spec.label,
-                targetBitrateMbps = spec.targetBitrateMbps,
-                playTimeMs = tierPlayMs,
-                bufferTimeMs = tierBufferMs,
-                achievedMbps = achievedMbps,
-                status = status
-            )
+                if (!currentCoroutineContext().isActive) break
 
-            spikes.removeAt(0)
-            spikes.add((achievedMbps.toFloat() / 30f).coerceIn(0.08f, 0.98f))
+                val finalElapsedMs = ((System.nanoTime() - tTierStart) / 1_000_000L).coerceAtLeast(1L)
+                val achievedMbps = if (totalBytes > 0) (totalBytes * 8.0) / (finalElapsedMs / 1000.0) / 1_000_000.0 else 0.0
+                val finalMin = if (minInstMbps == Double.MAX_VALUE) achievedMbps else minInstMbps
+                val finalMax = if (maxInstMbps == 0.0) achievedMbps else maxInstMbps
+                lastMbps = achievedMbps
 
-            emit(
-                MultiResStreamProgress(
-                    tiers = tiersState.toList(),
-                    currentTierIndex = i,
-                    totalPlayMs = totalPlayMs,
-                    totalBufferMs = totalBufferMs,
-                    bestResolution = bestSmooth,
-                    currentBitrateMbps = achievedMbps,
-                    progressFraction = (i + 1f) / resolutionTiers.size.toFloat(),
-                    spikeHistory = spikes.toList(),
-                    isFinished = i == resolutionTiers.lastIndex,
-                    error = if (!ok && i == 0) "Sem conexão para streaming" else null
+                val tierPlayMs = if (!anyChunkOk) 0L else (finalElapsedMs - stalledMs).coerceAtLeast(firstChunkMs.coerceAtLeast(1L)).coerceAtMost(spec.durationMs)
+                val tierBufferMs = if (!anyChunkOk) {
+                    spec.durationMs
+                } else if (achievedMbps < spec.targetBitrateMbps) {
+                    val ratioDeficit = (spec.targetBitrateMbps / achievedMbps.coerceAtLeast(0.05)) - 1.0
+                    maxOf(stalledMs, (spec.durationMs * ratioDeficit).toLong()).coerceAtMost(15_000L)
+                } else {
+                    stalledMs
+                }
+
+                val status = when {
+                    !anyChunkOk -> VideoTierStatus.FAIL
+                    achievedMbps >= spec.targetBitrateMbps * 1.15 && tierBufferMs <= 250L -> VideoTierStatus.SMOOTH
+                    achievedMbps >= spec.targetBitrateMbps * 0.72 -> VideoTierStatus.STALL
+                    else -> VideoTierStatus.FAIL
+                }
+
+                if (status == VideoTierStatus.SMOOTH) {
+                    bestSmooth = spec.label
+                }
+
+                totalPlayMs += tierPlayMs
+                totalBufferMs += tierBufferMs
+                elapsedBeforeTierMs += spec.durationMs
+
+                tiersState[i] = VideoTierResult(
+                    label = spec.label,
+                    targetBitrateMbps = spec.targetBitrateMbps,
+                    playTimeMs = tierPlayMs,
+                    bufferTimeMs = tierBufferMs,
+                    achievedMbps = achievedMbps,
+                    status = status,
+                    minMbps = finalMin,
+                    maxMbps = finalMax
                 )
-            )
+
+                val isLastTier = i == resolutionTiers.lastIndex
+                val overallFrac = (elapsedBeforeTierMs.toFloat() / totalCycleDurationMs).coerceIn(0f, 1f)
+                emit(
+                    MultiResStreamProgress(
+                        tiers = tiersState.toList(),
+                        currentTierIndex = i,
+                        currentTierElapsedMs = spec.durationMs,
+                        currentTierDurationMs = spec.durationMs,
+                        totalPlayMs = totalPlayMs,
+                        totalBufferMs = totalBufferMs,
+                        bestResolution = bestSmooth,
+                        currentBitrateMbps = achievedMbps,
+                        progressFraction = overallFrac,
+                        spikeHistory = spikes.toList(),
+                        cycleNumber = cycle,
+                        isCycleCompleted = isLastTier,
+                        isFinished = isLastTier && !continuousLoop,
+                        error = if (!anyChunkOk && i == 0) "Sem conexão para streaming" else null
+                    )
+                )
+            }
+
+            if (!continuousLoop || !currentCoroutineContext().isActive) break
         }
     }.flowOn(Dispatchers.IO)
 }

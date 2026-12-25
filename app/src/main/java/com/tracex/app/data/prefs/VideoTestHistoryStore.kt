@@ -30,7 +30,9 @@ class VideoTestHistoryStore(context: Context) {
                                 playTimeMs = t.optLong("playMs", 0L),
                                 bufferTimeMs = t.optLong("bufferMs", 0L),
                                 achievedMbps = t.optDouble("achievedMbps", 0.0),
-                                status = status
+                                status = status,
+                                minMbps = t.optDouble("minMbps", t.optDouble("achievedMbps", 0.0)),
+                                maxMbps = t.optDouble("maxMbps", t.optDouble("achievedMbps", 0.0))
                             )
                         )
                     }
@@ -76,6 +78,8 @@ class VideoTestHistoryStore(context: Context) {
                             put("playMs", t.playTimeMs)
                             put("bufferMs", t.bufferTimeMs)
                             put("achievedMbps", t.achievedMbps)
+                            put("minMbps", t.minMbps)
+                            put("maxMbps", t.maxMbps)
                             put("status", t.status.name)
                         }
                     )

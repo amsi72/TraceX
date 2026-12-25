@@ -3,7 +3,7 @@
     <string name="vt2_tab_test">Test</string>
     <string name="vt2_tab_history">History</string>
     <string name="vt2_tab_stats">Statistics</string>
-    <string name="vt2_multi_title">Multi-resolution test (240p → 4K)</string>
+    <string name="vt2_multi_title">Continuous test (240p → 4K)</string>
     <string name="vt2_col_res">Res.</string>
     <string name="vt2_col_play">Play</string>
     <string name="vt2_col_buffer">Buffer</string>
@@ -18,7 +18,7 @@
     <string name="vt2_summary_none">None smooth</string>
     <string name="vt2_summary_play">Total play</string>
     <string name="vt2_summary_buffer">Total buffer</string>
-    <string name="vt2_testing_tier">Testing %1$s (%2$d/%3$d)…</string>
+    <string name="vt2_testing_tier">Testing %1$s (%2$d/%3$d) • %4$ds/%5$ds</string>
     <string name="vt2_empty_history">No tests recorded on this date.</string>
     <string name="vt2_empty_stats">No statistics data on this date.</string>
     <string name="vt2_metric_buffer">Buffering time</string>
@@ -32,5 +32,9 @@
     <string name="vt2_avg_throughput">Avg. throughput</string>
     <string name="vt2_rerun">Re-run test</string>
     <string name="vt2_pick_date">Pick date</string>
-    <string name="vt2_tier_duration">~3 s max per resolution</string>
+    <string name="vt2_tier_duration">6–8 s sustained per resolution (~46 s total)</string>
+    <string name="vt2_continuous_loop">Repeat cycles continuously</string>
+    <string name="vt2_continuous_loop_desc">Restarts 240p → 4K after each completed pass</string>
+    <string name="vt2_cycle_badge">Cycle #%1$d</string>
+    <string name="vt2_current_tier_progress">Current tier: %1$s (%2$.1f / %3$.0f s)</string>
 </resources>
