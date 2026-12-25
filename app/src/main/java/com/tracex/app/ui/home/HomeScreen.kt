@@ -214,7 +214,8 @@ fun HomeScreen(
     var ddUpdatedAt by remember { mutableStateOf("--:--") }
     var ddBrAlertCount by remember { mutableIntStateOf(0) }
     var ddGlobalAlertCount by remember { mutableIntStateOf(0) }
-    var ddLoading by remember { mutableStateOf(false) }
+    var ddLoading by remember { mutableStateOf(true) }
+    var ddRefreshToken by remember { mutableIntStateOf(0) }
 
     var cloudStatuses by remember { mutableStateOf<List<CloudApiStatusItem>>(emptyList()) }
     var dnsProbes by remember { mutableStateOf<List<DnsBackboneProbeItem>>(emptyList()) }
@@ -227,21 +228,8 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     fun refreshDowndetectorBoth() {
-        scope.launch {
-            ddLoading = true
-            coroutineScope {
-                val brDef = async { DowndetectorEngine.fetchLiveSnapshot(DowndetectorRegion.BRASIL) }
-                val glDef = async { DowndetectorEngine.fetchLiveSnapshot(DowndetectorRegion.INTERNATIONAL) }
-                val br = brDef.await()
-                val gl = glDef.await()
-                ddBrServices = br.services
-                ddGlobalServices = gl.services
-                ddUpdatedAt = br.updatedAt
-                ddBrAlertCount = br.activeAlertCount
-                ddGlobalAlertCount = gl.activeAlertCount
-            }
-            ddLoading = false
-        }
+        ddLoading = true
+        ddRefreshToken++
     }
 
     fun refreshExtraStatusSources(sites: List<String> = statusCustomSites) {
@@ -389,6 +377,34 @@ fun HomeScreen(
             }
         )
     }
+
+    // Mirror official Downdetector Brasil & Global pages directly inside on-device WebView (zero ads, zero fabricated data)
+    DowndetectorLiveDomReader(
+        region = DowndetectorRegion.BRASIL,
+        refreshToken = ddRefreshToken,
+        onResult = { items, updated ->
+            ddBrServices = items
+            ddUpdatedAt = updated
+            ddBrAlertCount = items.count { it.statusLevel > 0 }
+            ddLoading = false
+        },
+        onUnavailable = {
+            ddLoading = false
+        }
+    )
+    DowndetectorLiveDomReader(
+        region = DowndetectorRegion.INTERNATIONAL,
+        refreshToken = ddRefreshToken,
+        onResult = { items, updated ->
+            ddGlobalServices = items
+            if (ddBrServices.isEmpty()) ddUpdatedAt = updated
+            ddGlobalAlertCount = items.count { it.statusLevel > 0 }
+            ddLoading = false
+        },
+        onUnavailable = {
+            ddLoading = false
+        }
+    )
 
     var liveDdPage by remember { mutableStateOf<Pair<String, String>?>(null) }
     liveDdPage?.let { (pageTitle, pageUrl) ->
@@ -1346,6 +1362,12 @@ private fun DowndetectorSection4x2(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                com.tracex.app.ui.components.InfoHelpButtonRes(
+                    titleRes = R.string.v145_dd_help_title,
+                    bodyRes = R.string.v145_dd_help_body,
+                    iconSize = 15.dp,
+                    touchSize = 26.dp
+                )
                 IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
                     Icon(
                         Icons.Default.Refresh,
@@ -1408,7 +1430,7 @@ private fun DowndetectorSection4x2(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -1428,41 +1450,16 @@ private fun DowndetectorSection4x2(
                             )
                         }
                     }
-                    if (svc.ageLabel.isNotBlank()) {
-                        Text(
-                            text = svc.ageLabel,
-                            fontSize = 8.sp,
-                            color = sparkColor,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    } else if (svc.latencyMs != null) {
-                        Text(
-                            text = "${svc.latencyMs}ms",
-                            fontSize = 8.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(svc.badgeColorHex)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(svc.shortCode, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 8.5.sp)
-                        }
+                        ServiceLogoBadge(svc = svc, size = 24.dp)
                         SparklineChart(
                             points = svc.points,
                             lineColor = sparkColor,
-                            modifier = Modifier.weight(1f).height(24.dp)
+                            modifier = Modifier.weight(1f).height(28.dp)
                         )
                     }
                 }

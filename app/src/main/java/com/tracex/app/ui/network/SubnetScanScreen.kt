@@ -257,7 +257,20 @@ fun SubnetScanScreen(
     val pct = if (totalCount > 0) ((scannedCount * 100) / totalCount).coerceIn(0, 100) else 0
     val prog = if (totalCount > 0) (scannedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.nt2_subnet_title), onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.nt2_subnet_title),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_cidr_help_title,
+                        bodyRes = R.string.v145_cidr_help_body
+                    )
+                }
+            )
+        }
+    ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // Header panel matching model screenshot
             Column(

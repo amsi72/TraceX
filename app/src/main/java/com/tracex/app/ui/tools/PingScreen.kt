@@ -167,7 +167,20 @@ fun PingScreen(onBack: () -> Unit) {
     val received = replies.size
     val lossPct = if (packetsSent > 0) (((packetsSent - received).coerceAtLeast(0) * 100) / packetsSent) else 0
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_ping), onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_ping),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_ping_title,
+                        bodyRes = R.string.v145_help_ping_body
+                    )
+                }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

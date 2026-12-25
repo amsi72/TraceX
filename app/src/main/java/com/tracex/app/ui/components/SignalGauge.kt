@@ -1,8 +1,12 @@
 package com.tracex.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -287,15 +291,28 @@ fun SignalNeedleGauge(
 fun SegmentedSignalBar(
     dbm: Int,
     segments: Int = 22,
+    qualityFactor: Float = 1f,
     modifier: Modifier = Modifier
 ) {
-    val targetNorm = ((dbm.coerceIn(-100, -25) + 100) / 75f).coerceIn(0f, 1f)
+    val safeQuality = qualityFactor.coerceIn(0.25f, 1f)
+    val baseNorm = ((dbm.coerceIn(-100, -25) + 100) / 75f).coerceIn(0f, 1f)
+    val targetNorm = (baseNorm * safeQuality).coerceIn(0.05f, 1f)
     val smoothNorm by animateFloatAsState(
         targetValue = targetNorm,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
         label = "signal_bar_norm"
     )
-    val litFloat = smoothNorm * segments
+    val pulseTransition = rememberInfiniteTransition(label = "signal_bar_pulse_tx")
+    val pulseBreath by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "signal_bar_breath"
+    )
+    val dynamicLit = (smoothNorm * segments) + ((pulseBreath - 0.5f) * 1.4f * safeQuality)
     val litColor = when {
         dbm >= -60 -> MaterialTheme.colorScheme.primary
         dbm >= -75 -> StatusAmber
@@ -308,8 +325,16 @@ fun SegmentedSignalBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         for (i in 0 until segments) {
-            val fillFrac = (litFloat - i).coerceIn(0f, 1f)
-            val blockColor = if (fillFrac <= 0.02f) offColor else litColor.copy(alpha = 0.25f + 0.75f * fillFrac)
+            val fillFrac = (dynamicLit - i).coerceIn(0f, 1f)
+            val isEdge = fillFrac in 0.05f..0.95f
+            val waveAlpha = if (fillFrac > 0.02f) {
+                (0.76f + 0.24f * kotlin.math.sin((pulseBreath * 3.14159f) - (i * 0.28f))).coerceIn(0.58f, 1f)
+            } else 1f
+            val blockColor = if (fillFrac <= 0.02f) {
+                offColor
+            } else {
+                litColor.copy(alpha = (0.28f + 0.72f * fillFrac) * if (isEdge) (0.72f + 0.28f * pulseBreath) else waveAlpha)
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)

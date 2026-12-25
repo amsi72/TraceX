@@ -183,15 +183,63 @@ internal fun VideoTierTable(
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.background)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.vt2_col_res), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = headerColor, modifier = Modifier.weight(1.05f))
-            Text(stringResource(R.string.vt2_col_play), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = headerColor, textAlign = TextAlign.End, modifier = Modifier.weight(1.0f))
-            Text(stringResource(R.string.vt2_col_buffer), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = headerColor, textAlign = TextAlign.End, modifier = Modifier.weight(1.05f))
-            Text(stringResource(R.string.vt2_col_mbps), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = headerColor, textAlign = TextAlign.End, modifier = Modifier.weight(1.0f))
-            Text(stringResource(R.string.vt2_col_status), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = headerColor, textAlign = TextAlign.End, modifier = Modifier.weight(0.7f))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                stringResource(R.string.vt2_col_res),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = headerColor,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(0.95f)
+            )
+            Text(
+                stringResource(R.string.vt2_col_play),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = headerColor,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1.05f)
+            )
+            Text(
+                stringResource(R.string.vt2_col_buffer),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = headerColor,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1.0f)
+            )
+            Text(
+                stringResource(R.string.vt2_col_mbps),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = headerColor,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(0.88f)
+            )
+            Text(
+                stringResource(R.string.vt2_col_status),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = headerColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(0.82f)
+            )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
         tiers.forEach { t ->
@@ -213,41 +261,50 @@ internal fun VideoTierTable(
                     .clip(RoundedCornerShape(6.dp))
                     .background(rowBg)
                     .padding(vertical = if (compact) 3.dp else 5.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = t.label,
-                    fontSize = 11.5.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (t.status == VideoTierStatus.PENDING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1.05f)
+                    modifier = Modifier.weight(0.95f)
                 )
                 Text(
                     text = if (t.playTimeMs > 0L) "${t.playTimeMs}ms" else "—",
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1.0f)
-                )
-                Text(
-                    text = if (t.status == VideoTierStatus.PENDING || t.status == VideoTierStatus.TESTING) "—" else "${t.bufferTimeMs}ms",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    textAlign = TextAlign.End,
-                    color = if (t.bufferTimeMs > 0L && t.status != VideoTierStatus.PENDING) CoralBuffer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1.05f)
                 )
                 Text(
-                    text = if (t.achievedMbps > 0.0) "%.1f".format(t.achievedMbps) else "—",
-                    fontSize = 11.sp,
+                    text = if (t.status == VideoTierStatus.PENDING || t.status == VideoTierStatus.TESTING) "—" else "${t.bufferTimeMs}ms",
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     textAlign = TextAlign.End,
-                    color = tint,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = if (t.bufferTimeMs > 0L && t.status != VideoTierStatus.PENDING) CoralBuffer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1.0f)
                 )
-                Box(modifier = Modifier.weight(0.7f), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    text = if (t.achievedMbps > 0.0) "%.1f".format(t.achievedMbps) else "—",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = tint,
+                    modifier = Modifier.weight(0.88f)
+                )
+                Box(modifier = Modifier.weight(0.82f), contentAlignment = Alignment.Center) {
                     when (t.status) {
                         VideoTierStatus.SMOOTH -> Icon(Icons.Default.CheckCircle, null, tint = StatusGreen, modifier = Modifier.size(16.dp))
                         VideoTierStatus.STALL -> Icon(Icons.Default.Warning, null, tint = StatusAmber, modifier = Modifier.size(16.dp))

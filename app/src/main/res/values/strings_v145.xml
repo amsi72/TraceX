@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Video & YouTube v1.4.5 -->
+    <string name="v145_video_help_title">O que significam os dados do vídeo</string>
+    <string name="v145_video_help_body">• Res.: resolução alvo testada (de 240p até 2160p/4K).\n• Play: tempo total reproduzido sem travar.\n• Buffer: tempo gasto carregando/rebufferizando.\n• Mbps: taxa média medida naquele degrau.\n• MAX: maior resolução que rodou fluida.\n• Status: ✓ Fluido • ⚠ Travamentos leves • ✕ Falha/insuficiente.</string>
+    <string name="v145_yt_col_target">Alvo</string>
+    <string name="v145_yt_col_real">Real YT</string>
+    <string name="v145_yt_help_title">Como funciona o teste sequencial YouTube</string>
+    <string name="v145_yt_help_body">O app percorre sequencialmente os degraus de 240p até 2160p (4K), solicitando cada resolução ao player oficial do YouTube.\n\nNota técnica: em WebView/HTML5 o YouTube aplica ABR automático e pode manter outra resolução (ex.: 720p/1080p). Por isso a coluna Real YT sempre mostra exatamente o que o player entregou — nunca um valor inventado.</string>
+    <string name="v145_yt_tier_status">Degrau %1$s (%2$d/%3$d) • %4$ds/%5$ds</string>
+    <string name="v145_yt_quality_unknown">AUTO</string>
+    <string name="v145_yt_legend_hint">Toque em (i) para entender Alvo vs Real YT</string>
+
+    <!-- Downdetector live DOM sync v1.4.5 -->
+    <string name="v145_dd_syncing">Sincronizando com a página oficial…</string>
+    <string name="v145_dd_synced_live">Ao vivo • espelhado da página oficial</string>
+    <string name="v145_dd_unavailable">Não foi possível ler automaticamente nesta rede. Toque em Abrir página oficial para consultar diretamente.</string>
+    <string name="v145_dd_help_title">Sobre o Downdetector</string>
+    <string name="v145_dd_help_body">Mostra os serviços mais relatados agora por usuários no Brasil e no mundo, espelhando diretamente a página oficial carregada no WebView do seu aparelho (sem anúncios). Toque em qualquer serviço para ver detalhes na página oficial.</string>
+
+    <!-- LAN Scanner Net Analyzer badges & glossary v1.4.5 -->
+    <string name="v145_lan_glossary_title">Glossário das siglas</string>
+    <string name="v145_lan_badge_g">Gateway padrão (roteador principal da rede).</string>
+    <string name="v145_lan_badge_w">Servidor Web ativo (HTTP/HTTPS, ex.: painel do roteador ou câmera).</string>
+    <string name="v145_lan_badge_u">UPnP / SSDP (descoberta automática de dispositivos, TVs, roteadores).</string>
+    <string name="v145_lan_badge_b">Bonjour / mDNS (nomes .local e serviços Apple/AirPrint/Chromecast).</string>
+    <string name="v145_lan_badge_6">IPv6 ativo ou suportado pelo dispositivo na rede local.</string>
+    <string name="v145_lan_badge_p">Respondeu a Ping (ICMP Echo).</string>
+    <string name="v145_cidr_help_title">O que é Sub-rede CIDR?</string>
+    <string name="v145_cidr_help_body">CIDR (ex.: 192.168.1.0/24) define uma faixa de endereços IP usando uma barra e o número de bits da rede.\n\n• /24 = máscara 255.255.255.0 (254 hosts úteis — padrão doméstico).\n• /23 = 510 hosts úteis.\n• /16 = 65.534 hosts (redes corporativas).\n\nUse esta aba para varrer faixas diferentes da sua rede Wi-Fi atual.</string>
+    <string name="v145_lan_help_title">Scanner LAN</string>
+    <string name="v145_lan_help_body">Descobre todos os aparelhos ativos na rede local, exibindo IP, latência, MAC (completo com Shizuku ativo), fabricante (OUI), portas abertas e siglas de serviços detectados.</string>
+
+    <!-- Global contextual (i) help strings -->
+    <string name="v145_help_ping_title">Sobre o Ping</string>
+    <string name="v145_help_ping_body">Envia pacotes ICMP (ou conecta via TCP) para medir o tempo de ida e volta (RTT em ms), variação (jitter) e perda de pacotes até um host ou IP.</string>
+    <string name="v145_help_traceroute_title">Sobre o Traceroute</string>
+    <string name="v145_help_traceroute_body">Mostra cada roteador (salto/hop) pelo qual os pacotes passam até chegar ao destino, ajudando a identificar onde há lentidão ou bloqueio.</string>
+    <string name="v145_help_ports_title">Scanner de Portas</string>
+    <string name="v145_help_ports_body">Testa portas TCP comuns (ex.: 22 SSH, 80 HTTP, 443 HTTPS, 445 SMB, 554 RTSP) para descobrir quais serviços estão abertos em um dispositivo.</string>
+    <string name="v145_help_dns_rep_title">Reputação DNS</string>
+    <string name="v145_help_dns_rep_body">Consulta múltiplos servidores DNS e filtros de segurança/família para verificar se um domínio é resolvido normalmente ou bloqueado por suspeita.</string>
+    <string name="v145_help_speed_title">Teste de Velocidade</string>
+    <string name="v145_help_speed_body">Mede download, upload, ping e jitter usando o servidor/provedor escolhido (Cloudflare, M-Lab, Mirrors, Fast.com ou Speedtest oficial).</string>
+    <string name="v145_help_wifi_title">Analisador Wi-Fi</string>
+    <string name="v145_help_wifi_body">• Varredura: redes próximas, sinal (dBm), padrão Wi-Fi, largura de canal e faixa pulsante de qualidade.\n• Canais/Radar: ajuda a escolher o canal menos congestionado.\n• Estabilidade: testa latência real até gateway, DHCP e internet.</string>
+    <string name="v145_help_wol_title">Wake-on-LAN (WoL)</string>
+    <string name="v145_help_wol_body">Envia um Magic Packet UDP para ligar remotamente um PC/servidor na mesma rede local pelo endereço MAC dele (precisa estar habilitado na BIOS/placa).</string>
+    <string name="v145_help_upnp_title">Descoberta UPnP / SSDP</string>
+    <string name="v145_help_upnp_body">Encontra roteadores, Smart TVs, consoles e media centers que anunciam serviços automaticamente via protocolo UPnP na rede local.</string>
+    <string name="v145_help_bonjour_title">Bonjour / mDNS</string>
+    <string name="v145_help_bonjour_body">Lista dispositivos e serviços anunciados localmente via multicast DNS (.local), como AirPlay, impressoras AirPrint, Chromecast e SSH.</string>
+    <string name="v145_help_status_cloud_title">Status Cloud &amp; APIs / DNS</string>
+    <string name="v145_help_status_cloud_body">Monitora diretamente APIs oficiais Statuspage e sondas técnicas HTTP/TCP em tempo real — distinto do ranking de reclamações do Downdetector.</string>
+</resources>

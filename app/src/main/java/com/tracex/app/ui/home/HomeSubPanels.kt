@@ -614,6 +614,10 @@ fun StatusHubTabContent(
             IconButton(onClick = onRefreshStatus, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh), tint = MaterialTheme.colorScheme.primary)
             }
+            com.tracex.app.ui.components.InfoHelpButtonRes(
+                titleRes = if (statusSubTab == 0) R.string.v145_dd_help_title else R.string.v145_help_status_cloud_title,
+                bodyRes = if (statusSubTab == 0) R.string.v145_dd_help_body else R.string.v145_help_status_cloud_body
+            )
         }
 
         if (ddLoading || extraStatusLoading) {
@@ -630,30 +634,18 @@ fun StatusHubTabContent(
                         onDismiss = { livePageTarget = null }
                     )
                 }
-                // Split Downdetector: Top = 8 Brasil services, Bottom = 8 Global services + real page viewer
+                // Split Downdetector: Top = 8 Brasil services, Bottom = 8 Global services (mirrored directly from official pages)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        Text(
-                            text = stringResource(R.string.v144_dd_live_notice),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-                    item {
                         SplitDowndetectorHalf(
                             title = stringResource(R.string.dd_split_brasil),
                             updatedAt = ddUpdatedAt,
                             services = brServices.take(8),
+                            isLoading = ddLoading,
                             onSelectService = onSelectService,
                             onOpenSite = {
                                 livePageTarget = "Downdetector Brasil" to "https://downdetector.com.br/"
@@ -665,6 +657,7 @@ fun StatusHubTabContent(
                             title = stringResource(R.string.dd_split_global),
                             updatedAt = ddUpdatedAt,
                             services = globalServices.take(8),
+                            isLoading = ddLoading,
                             onSelectService = onSelectService,
                             onOpenSite = {
                                 livePageTarget = "Downdetector Global" to "https://downdetector.com/"
@@ -877,6 +870,7 @@ private fun SplitDowndetectorHalf(
     title: String,
     updatedAt: String,
     services: List<DowndetectorService>,
+    isLoading: Boolean = false,
     onSelectService: (DowndetectorService) -> Unit,
     onOpenSite: () -> Unit
 ) {
@@ -893,6 +887,21 @@ private fun SplitDowndetectorHalf(
             TextButton(onClick = onOpenSite) {
                 Text(stringResource(R.string.dd_open_official), fontSize = 11.sp)
             }
+        }
+        if (services.isEmpty()) {
+            Text(
+                text = stringResource(if (isLoading) R.string.v145_dd_syncing else R.string.v145_dd_unavailable),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenSite)
+                    .padding(14.dp)
+            )
+            return@Column
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -924,7 +933,7 @@ private fun SplitDowndetectorHalf(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -939,29 +948,16 @@ private fun SplitDowndetectorHalf(
                             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(sparkColor))
                         }
                     }
-                    if (svc.ageLabel.isNotBlank()) {
-                        Text(svc.ageLabel, fontSize = 8.sp, color = sparkColor, fontWeight = FontWeight.Bold, maxLines = 1)
-                    } else if (svc.latencyMs != null) {
-                        Text("${svc.latencyMs}ms", fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(svc.badgeColorHex)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(svc.shortCode, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 8.5.sp)
-                        }
+                        ServiceLogoBadge(svc = svc, size = 24.dp)
                         SparklineChart(
                             points = svc.points,
                             lineColor = sparkColor,
-                            modifier = Modifier.weight(1f).height(24.dp)
+                            modifier = Modifier.weight(1f).height(28.dp)
                         )
                     }
                 }

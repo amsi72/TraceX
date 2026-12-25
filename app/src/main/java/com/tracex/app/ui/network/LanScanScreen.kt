@@ -257,6 +257,10 @@ fun LanScanScreen(
                 title = stringResource(if (showHistory) R.string.nav_history else R.string.tool_lan_scanner),
                 onBack = onBack,
                 actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_lan_help_title,
+                        bodyRes = R.string.v145_lan_help_body
+                    )
                     IconButton(onClick = { showHistory = !showHistory }) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.nav_history))
                     }
@@ -306,25 +310,27 @@ fun LanScanScreen(
                         onOpenShizuku = { ShizukuManager.openShizukuAppOrStore(context) }
                     )
 
-                    // Unified 2-tab pill strip: Rede Local | Sub-rede CIDR
+                    // Unified 2-tab pill strip: Rede Local | Sub-rede CIDR (with clickable (i) info icon)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
                             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                             .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         listOf(stringResource(R.string.lan_tab_local), stringResource(R.string.lan_tab_cidr)).forEachIndexed { idx, lbl ->
                             val sel = activeTab == idx
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
                                     .clickable { activeTab = idx }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
+                                    .padding(vertical = 7.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
                             ) {
                                 Text(
                                     text = lbl,
@@ -332,6 +338,16 @@ fun LanScanScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (idx == 1) {
+                                    Spacer(Modifier.size(4.dp))
+                                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                                        titleRes = R.string.v145_cidr_help_title,
+                                        bodyRes = R.string.v145_cidr_help_body,
+                                        tint = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                        iconSize = 15.dp,
+                                        touchSize = 22.dp
+                                    )
+                                }
                             }
                         }
                     }
@@ -379,7 +395,10 @@ fun LanScanScreen(
                         )
                     }
 
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
                         items(hosts, key = { it.ip }) { host ->
                             val key = if (host.mac.contains(":")) host.mac else host.ip
                             val meta = customMetaMap[key] ?: customMetaMap[host.ip]
@@ -389,6 +408,9 @@ fun LanScanScreen(
                                 onEdit = { editingHost = host },
                                 onClick = { selectedHost = host }
                             )
+                        }
+                        item {
+                            LanBadgeGlossaryCard()
                         }
                     }
                 }
@@ -551,14 +573,15 @@ private fun LanHostCard(
             )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (host.isGateway) LanBadge("G", StatusOrange)
-                if (host.hasWeb) LanBadge("W", MaterialTheme.colorScheme.primary)
-                if (host.hasBonjour) LanBadge("B", Color(0xFF8D6E63))
-                if (host.hasIpv6) LanBadge("6", StatusPurple)
-                if (host.respondedPing) LanBadge("P", StatusGreen)
-                IconButton(onClick = onEdit, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.nt2_edit_device), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (host.isGateway) LanBadge("G", NetAnalyzerColors.Gateway)
+                if (host.hasWeb) LanBadge("W", NetAnalyzerColors.Web)
+                if (host.hasUpnp) LanBadge("U", NetAnalyzerColors.Upnp)
+                if (host.hasBonjour) LanBadge("B", NetAnalyzerColors.Bonjour)
+                if (host.hasIpv6) LanBadge("6", NetAnalyzerColors.Ipv6)
+                if (host.respondedPing) LanBadge("P", NetAnalyzerColors.Ping)
+                IconButton(onClick = onEdit, modifier = Modifier.size(22.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.nt2_edit_device), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
             }
             if (host.openPorts.isNotEmpty()) {
@@ -571,6 +594,57 @@ private fun LanHostCard(
             }
         }
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private object NetAnalyzerColors {
+    val Gateway = Color(0xFFF4511E) // Orange-red G
+    val Web = Color(0xFF00ACC1)     // Cyan W
+    val Upnp = Color(0xFF3F51B5)    // Indigo U
+    val Bonjour = Color(0xFF8D6E63) // Brown B
+    val Ipv6 = Color(0xFF8E24AA)    // Purple 6
+    val Ping = Color(0xFF43A047)    // Green P
+}
+
+@Composable
+private fun LanBadgeGlossaryCard() {
+    val entries = listOf(
+        Triple("G", NetAnalyzerColors.Gateway, R.string.v145_lan_badge_g),
+        Triple("W", NetAnalyzerColors.Web, R.string.v145_lan_badge_w),
+        Triple("U", NetAnalyzerColors.Upnp, R.string.v145_lan_badge_u),
+        Triple("B", NetAnalyzerColors.Bonjour, R.string.v145_lan_badge_b),
+        Triple("6", NetAnalyzerColors.Ipv6, R.string.v145_lan_badge_6),
+        Triple("P", NetAnalyzerColors.Ping, R.string.v145_lan_badge_p)
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 18.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.v145_lan_glossary_title),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        entries.forEach { (letter, color, descRes) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LanBadge(letter, color)
+                Text(
+                    text = stringResource(descRes),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 14.sp
+                )
+            }
+        }
     }
 }
 
@@ -731,10 +805,10 @@ private fun LanHostDetailDialog(
 private fun LanBadge(letter: String, bg: Color) {
     Box(
         modifier = Modifier
-            .size(20.dp)
-            .background(bg, RoundedCornerShape(4.dp)),
+            .size(18.dp)
+            .background(bg, RoundedCornerShape(3.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Text(letter, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        Text(letter, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 10.5.sp, lineHeight = 11.sp)
     }
 }

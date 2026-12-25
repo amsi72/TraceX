@@ -163,7 +163,18 @@ fun DnsReputationScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
-        topBar = { TraceXTopBar(title = stringResource(R.string.tl2_dns_rep_title), onBack = onBack) }
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tl2_dns_rep_title),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_dns_rep_title,
+                        bodyRes = R.string.v145_help_dns_rep_body
+                    )
+                }
+            )
+        }
     ) { padding ->
         Column(
             modifier = Modifier

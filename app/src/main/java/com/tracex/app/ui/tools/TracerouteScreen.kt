@@ -57,7 +57,20 @@ fun TracerouteScreen(onBack: () -> Unit) {
 
     val geoHops = hops.filter { it.lat != null && it.lon != null }
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_traceroute), onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_traceroute),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_traceroute_title,
+                        bodyRes = R.string.v145_help_traceroute_body
+                    )
+                }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()

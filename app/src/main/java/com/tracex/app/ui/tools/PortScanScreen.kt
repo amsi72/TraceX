@@ -127,7 +127,20 @@ fun PortScanScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_port_scanner), onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_port_scanner),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_ports_title,
+                        bodyRes = R.string.v145_help_ports_body
+                    )
+                }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

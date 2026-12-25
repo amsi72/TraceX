@@ -102,7 +102,24 @@ fun DiscoveryHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
         }
     }
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_discovery_hub), onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_discovery_hub),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_upnp_title,
+                        bodyRes = R.string.v145_help_upnp_body
+                    )
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_bonjour_title,
+                        bodyRes = R.string.v145_help_bonjour_body
+                    )
+                }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -334,7 +351,24 @@ fun IpToolsHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
 
     var cidrInput by remember { mutableStateOf("192.168.1.0/24") }
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_ip_hub), onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_ip_hub),
+                onBack = onBack,
+                actions = {
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_wol_title,
+                        bodyRes = R.string.v145_help_wol_body
+                    )
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_cidr_help_title,
+                        bodyRes = R.string.v145_cidr_help_body
+                    )
+                }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

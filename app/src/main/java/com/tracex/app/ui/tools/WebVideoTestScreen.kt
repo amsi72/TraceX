@@ -660,6 +660,22 @@ fun WebVideoTestScreen(
                             }
 
                             item {
+                                Button(
+                                    onClick = {
+                                        if (isMultiTesting) stopMultiTest() else startMultiTest()
+                                    },
+                                    colors = traceXPrimaryButtonColors(),
+                                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text(
+                                        text = if (isMultiTesting) stringResource(R.string.stop) else stringResource(R.string.wv_start_test),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            item {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -692,7 +708,15 @@ fun WebVideoTestScreen(
                             }
 
                             item {
-                                SectionCard(stringResource(R.string.vt2_multi_title)) {
+                                SectionCard(
+                                    title = stringResource(R.string.vt2_multi_title),
+                                    headerAction = {
+                                        com.tracex.app.ui.components.InfoHelpButtonRes(
+                                            titleRes = R.string.v145_video_help_title,
+                                            bodyRes = R.string.v145_video_help_body
+                                        )
+                                    }
+                                ) {
                                     VideoTierTable(tiers = tierResults)
                                     videoError?.let { err ->
                                         Spacer(Modifier.height(4.dp))
@@ -717,7 +741,15 @@ fun WebVideoTestScreen(
 
                             if (!isMultiTesting && tierResults.any { it.status == VideoTierStatus.SMOOTH || it.status == VideoTierStatus.STALL || it.status == VideoTierStatus.FAIL }) {
                                 item {
-                                    SectionCard(stringResource(R.string.vt2_summary_best)) {
+                                    SectionCard(
+                                        title = stringResource(R.string.vt2_summary_best),
+                                        headerAction = {
+                                            com.tracex.app.ui.components.InfoHelpButtonRes(
+                                                titleRes = R.string.v145_video_help_title,
+                                                bodyRes = R.string.v145_video_help_body
+                                            )
+                                        }
+                                    ) {
                                         DetailRow(
                                             stringResource(R.string.vt2_summary_best),
                                             if (bestResolution == "—") stringResource(R.string.vt2_summary_none) else bestResolution
@@ -725,18 +757,6 @@ fun WebVideoTestScreen(
                                         DetailRow(stringResource(R.string.vt2_summary_play), "$totalPlayMs ms")
                                         DetailRow(stringResource(R.string.vt2_summary_buffer), "$totalBufferMs ms")
                                     }
-                                }
-                            }
-
-                            item {
-                                Button(
-                                    onClick = {
-                                        if (isMultiTesting) stopMultiTest() else startMultiTest()
-                                    },
-                                    colors = traceXPrimaryButtonColors(),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(if (isMultiTesting) stringResource(R.string.stop) else stringResource(R.string.wv_start_test))
                                 }
                             }
                         }

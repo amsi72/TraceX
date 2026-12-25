@@ -34,7 +34,9 @@ data class DowndetectorService(
     val latencyMs: Long? = null,
     val reportMentions: Int = 0,
     val ageLabel: String = "",
-    val isLiveAlert: Boolean = false
+    val isLiveAlert: Boolean = false,
+    val iconUrl: String = "",
+    val domainHint: String = ""
 )
 
 data class DowndetectorLiveSnapshot(

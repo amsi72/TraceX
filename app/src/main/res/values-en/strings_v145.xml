@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Video & YouTube v1.4.5 -->
+    <string name="v145_video_help_title">What video test metrics mean</string>
+    <string name="v145_video_help_body">• Res.: target resolution tested (240p up to 2160p/4K).\n• Play: total smooth playback time.\n• Buffer: time spent loading/rebuffering.\n• Mbps: average measured throughput on that tier.\n• MAX: highest resolution that played smoothly.\n• Status: ✓ Smooth • ⚠ Minor stalls • ✕ Fail/insufficient.</string>
+    <string name="v145_yt_col_target">Target</string>
+    <string name="v145_yt_col_real">Real YT</string>
+    <string name="v145_yt_help_title">How the sequential YouTube test works</string>
+    <string name="v145_yt_help_body">The app steps sequentially from 240p up to 2160p (4K), requesting each resolution from the official YouTube player.\n\nTechnical note: inside WebView/HTML5, YouTube applies automatic ABR and may keep another quality (e.g. 720p/1080p). That is why the Real YT column always shows the exact quality reported by the player — never a fabricated value.</string>
+    <string name="v145_yt_tier_status">Tier %1$s (%2$d/%3$d) • %4$ds/%5$ds</string>
+    <string name="v145_yt_quality_unknown">AUTO</string>
+    <string name="v145_yt_legend_hint">Tap (i) to understand Target vs Real YT</string>
+
+    <!-- Downdetector live DOM sync v1.4.5 -->
+    <string name="v145_dd_syncing">Syncing with the official page…</string>
+    <string name="v145_dd_synced_live">Live • mirrored from official page</string>
+    <string name="v145_dd_unavailable">Could not read automatically on this network. Tap Open official page to check directly.</string>
+    <string name="v145_dd_help_title">About Downdetector</string>
+    <string name="v145_dd_help_body">Shows the most reported services right now in Brazil and worldwide, mirroring the official page loaded directly in your device WebView (ad-free). Tap any service to open its official details page.</string>
+
+    <!-- LAN Scanner Net Analyzer badges & glossary v1.4.5 -->
+    <string name="v145_lan_glossary_title">Badge glossary</string>
+    <string name="v145_lan_badge_g">Default gateway (main router on the network).</string>
+    <string name="v145_lan_badge_w">Active Web server (HTTP/HTTPS, e.g. router UI or camera).</string>
+    <string name="v145_lan_badge_u">UPnP / SSDP (automatic discovery for TVs, routers, devices).</string>
+    <string name="v145_lan_badge_b">Bonjour / mDNS (.local names and Apple/AirPrint/Cast services).</string>
+    <string name="v145_lan_badge_6">IPv6 active or supported by the device on the LAN.</string>
+    <string name="v145_lan_badge_p">Responded to Ping (ICMP Echo).</string>
+    <string name="v145_cidr_help_title">What is a CIDR Subnet?</string>
+    <string name="v145_cidr_help_body">CIDR (e.g. 192.168.1.0/24) defines an IP range using a slash and network prefix length.\n\n• /24 = netmask 255.255.255.0 (254 usable hosts — typical home LAN).\n• /23 = 510 usable hosts.\n• /16 = 65,534 hosts (enterprise networks).\n\nUse this tab to scan custom IP ranges beyond your current Wi-Fi subnet.</string>
+    <string name="v145_lan_help_title">LAN Scanner</string>
+    <string name="v145_lan_help_body">Discovers active devices on your local network, showing IP, latency, MAC (complete with Shizuku active), vendor (OUI), open ports, and detected service badges.</string>
+
+    <!-- Global contextual (i) help strings -->
+    <string name="v145_help_ping_title">About Ping</string>
+    <string name="v145_help_ping_body">Sends ICMP packets (or connects over TCP) to measure round-trip time (RTT in ms), jitter, and packet loss to a host or IP.</string>
+    <string name="v145_help_traceroute_title">About Traceroute</string>
+    <string name="v145_help_traceroute_body">Shows every router hop packets cross to reach a destination, helping spot where latency spikes or drops happen.</string>
+    <string name="v145_help_ports_title">Port Scanner</string>
+    <string name="v145_help_ports_body">Probes common TCP ports (e.g. 22 SSH, 80 HTTP, 443 HTTPS, 445 SMB, 554 RTSP) to reveal which services are open on a device.</string>
+    <string name="v145_help_dns_rep_title">DNS Reputation</string>
+    <string name="v145_help_dns_rep_body">Queries multiple DNS servers and security/family filters to check whether a domain resolves normally or gets blocked.</string>
+    <string name="v145_help_speed_title">Speed Test</string>
+    <string name="v145_help_speed_body">Measures download, upload, ping, and jitter using your chosen provider/server (Cloudflare, M-Lab, Mirrors, Fast.com, or Speedtest).</string>
+    <string name="v145_help_wifi_title">Wi-Fi Analyzer</string>
+    <string name="v145_help_wifi_body">• Scan: nearby APs, signal (dBm), Wi-Fi standard, channel width, and pulsing quality bar.\n• Channels/Radar: helps pick the least congested channel.\n• Stability: tests real latency to gateway, DHCP, and internet.</string>
+    <string name="v145_help_wol_title">Wake-on-LAN (WoL)</string>
+    <string name="v145_help_wol_body">Sends a UDP Magic Packet to remotely power on a PC/server on the same LAN using its MAC address (must be enabled in BIOS/NIC).</string>
+    <string name="v145_help_upnp_title">UPnP / SSDP Discovery</string>
+    <string name="v145_help_upnp_body">Finds routers, Smart TVs, consoles, and media servers that announce services automatically via UPnP on your LAN.</string>
+    <string name="v145_help_bonjour_title">Bonjour / mDNS</string>
+    <string name="v145_help_bonjour_body">Lists devices and services advertised locally via multicast DNS (.local), such as AirPlay, AirPrint printers, Chromecast, and SSH.</string>
+    <string name="v145_help_status_cloud_title">Cloud &amp; APIs / DNS Status</string>
+    <string name="v145_help_status_cloud_body">Monitors official Statuspage APIs and technical HTTP/TCP probes directly — separate from Downdetector consumer complaint rankings.</string>
+</resources>

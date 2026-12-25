@@ -174,6 +174,10 @@ fun SpeedTestScreen(
                             Icon(Icons.Default.Delete, contentDescription = null)
                         }
                     }
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_speed_title,
+                        bodyRes = R.string.v145_help_speed_body
+                    )
                 }
             )
         }

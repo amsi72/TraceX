@@ -35,6 +35,7 @@ data class LanHostResult(
     val isGateway: Boolean,
     val respondedPing: Boolean,
     val hasWeb: Boolean,
+    val hasUpnp: Boolean = false,
     val hasBonjour: Boolean,
     val hasIpv6: Boolean,
     val openPorts: List<Int>
@@ -86,6 +87,14 @@ class LanScannerEngine(private val context: Context) {
         }
         var shizukuUsed = shizukuReady && (neighEntries.isNotEmpty() || shizukuLinkMacs.isNotEmpty())
 
+        // Fast parallel discovery for Net Analyzer badges: U (UPnP/SSDP), B (Bonjour/mDNS), 6 (IPv6)
+        val (upnpIps, bonjourIps, ipv6Macs) = coroutineScope {
+            val uDef = async(Dispatchers.IO) { discoverUpnpIps() }
+            val bDef = async(Dispatchers.IO) { discoverMdnsIps() }
+            val v6Def = async(Dispatchers.IO) { readIpv6NeighborMacs() }
+            Triple(uDef.await(), bDef.await(), v6Def.await())
+        }
+
         emit(
             LanScanProgress(
                 currentIp = localIp.ifBlank { cidr },
@@ -120,7 +129,10 @@ class LanScannerEngine(private val context: Context) {
                                 isGateway = ip == gatewayIp,
                                 gatewayBssid = gatewayBssid,
                                 neighMap = neighEntries,
-                                shizukuActive = shizukuReady
+                                shizukuActive = shizukuReady,
+                                upnpIps = upnpIps,
+                                bonjourIps = bonjourIps,
+                                ipv6Macs = ipv6Macs
                             )
                         }
                     }
@@ -140,7 +152,11 @@ class LanScannerEngine(private val context: Context) {
             }
 
             chunkHits.forEach { h ->
-                val enriched = enrichWithNeighbor(h, neighEntries, shizukuReady)
+                val enriched = enrichWithNeighbor(h, neighEntries, shizukuReady).let { eh ->
+                    eh.copy(
+                        hasIpv6 = eh.hasIpv6 || (eh.mac.contains(":") && eh.mac.uppercase(Locale.US) in ipv6Macs)
+                    )
+                }
                 foundByIp[enriched.ip] = enriched
             }
 
@@ -168,8 +184,9 @@ class LanScannerEngine(private val context: Context) {
                             isGateway = isGw,
                             respondedPing = false,
                             hasWeb = false,
-                            hasBonjour = dnsName.endsWith(".local", ignoreCase = true),
-                            hasIpv6 = isLoc,
+                            hasUpnp = entry.ip in upnpIps,
+                            hasBonjour = entry.ip in bonjourIps || dnsName.endsWith(".local", ignoreCase = true),
+                            hasIpv6 = isLoc || mac.uppercase(Locale.US) in ipv6Macs,
                             openPorts = emptyList()
                         )
                     } else if (!existing.mac.contains(":")) {
@@ -249,7 +266,10 @@ class LanScannerEngine(private val context: Context) {
         isGateway: Boolean,
         gatewayBssid: String,
         neighMap: Map<String, NeighborEntry>,
-        shizukuActive: Boolean
+        shizukuActive: Boolean,
+        upnpIps: Set<String> = emptySet(),
+        bonjourIps: Set<String> = emptySet(),
+        ipv6Macs: Set<String> = emptySet()
     ): LanHostResult? {
         val rttRegex = Regex("""time=([0-9.]+)""")
         var parsedRttMs: Long? = null
@@ -339,8 +359,9 @@ class LanScannerEngine(private val context: Context) {
             isGateway = isGateway,
             respondedPing = pingOk,
             hasWeb = openPorts.contains(80) || openPorts.contains(443) || openPorts.contains(8080) || openPorts.contains(8443),
-            hasBonjour = hostName.endsWith(".local", ignoreCase = true),
-            hasIpv6 = isLocal,
+            hasUpnp = ip in upnpIps,
+            hasBonjour = ip in bonjourIps || hostName.endsWith(".local", ignoreCase = true),
+            hasIpv6 = isLocal || (isValidMac(resolvedMac) && resolvedMac.uppercase(Locale.US) in ipv6Macs),
             openPorts = openPorts
         )
     }
@@ -474,5 +495,94 @@ class LanScannerEngine(private val context: Context) {
         val p = ip.split(".").mapNotNull { it.toLongOrNull() }
         if (p.size != 4) return Long.MAX_VALUE
         return (p[0] shl 24) or (p[1] shl 16) or (p[2] shl 8) or p[3]
+    }
+
+    private fun discoverUpnpIps(): Set<String> {
+        val found = mutableSetOf<String>()
+        runCatching {
+            val query = (
+                "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: 239.255.255.250:1900\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 1\r\n" +
+                    "ST: ssdp:all\r\n\r\n"
+                ).toByteArray(Charsets.US_ASCII)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 350
+                val group = InetAddress.getByName("239.255.255.250")
+                socket.send(DatagramPacket(query, query.size, group, 1900))
+                val buf = ByteArray(1024)
+                val deadline = System.currentTimeMillis() + 950L
+                while (System.currentTimeMillis() < deadline) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    try {
+                        socket.receive(pkt)
+                        pkt.address?.hostAddress?.let { found.add(it) }
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    private fun discoverMdnsIps(): Set<String> {
+        val found = mutableSetOf<String>()
+        runCatching {
+            // Minimal DNS-SD PTR query for _services._dns-sd._udp.local
+            val query = byteArrayOf(
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                9, '_'.code.toByte(), 's'.code.toByte(), 'e'.code.toByte(), 'r'.code.toByte(),
+                'v'.code.toByte(), 'i'.code.toByte(), 'c'.code.toByte(), 'e'.code.toByte(), 's'.code.toByte(),
+                7, '_'.code.toByte(), 'd'.code.toByte(), 'n'.code.toByte(), 's'.code.toByte(),
+                '-'.code.toByte(), 's'.code.toByte(), 'd'.code.toByte(),
+                4, '_'.code.toByte(), 'u'.code.toByte(), 'd'.code.toByte(), 'p'.code.toByte(),
+                5, 'l'.code.toByte(), 'o'.code.toByte(), 'c'.code.toByte(), 'a'.code.toByte(), 'l'.code.toByte(),
+                0x00, 0x00, 0x0C, 0x00, 0x01
+            )
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 350
+                val group = InetAddress.getByName("224.0.0.251")
+                socket.send(DatagramPacket(query, query.size, group, 5353))
+                val buf = ByteArray(1024)
+                val deadline = System.currentTimeMillis() + 850L
+                while (System.currentTimeMillis() < deadline) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    try {
+                        socket.receive(pkt)
+                        pkt.address?.hostAddress?.let { found.add(it) }
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    private fun readIpv6NeighborMacs(): Set<String> {
+        val macs = mutableSetOf<String>()
+        runCatching {
+            val proc = ProcessBuilder("/system/bin/ip", "-6", "neigh", "show")
+                .redirectErrorStream(true)
+                .start()
+            val out = try {
+                val t = proc.inputStream.bufferedReader().readText()
+                proc.waitFor()
+                t
+            } finally {
+                runCatching { proc.destroy() }
+            }
+            val macRegex = Regex("""([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})""")
+            out.lines().forEach { line ->
+                if (!line.contains("FAILED") && !line.contains("INCOMPLETE")) {
+                    macRegex.find(line)?.groupValues?.get(1)?.uppercase(Locale.US)?.let { m ->
+                        if (isValidMac(m)) macs.add(m)
+                    }
+                }
+            }
+        }
+        return macs
     }
 }

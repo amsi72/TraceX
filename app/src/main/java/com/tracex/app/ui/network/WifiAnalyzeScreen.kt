@@ -369,6 +369,10 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     IconButton(onClick = { scope.launch { collectSnapshot(triggerHardwareScan = true) } }) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh))
                     }
+                    com.tracex.app.ui.components.InfoHelpButtonRes(
+                        titleRes = R.string.v145_help_wifi_title,
+                        bodyRes = R.string.v145_help_wifi_body
+                    )
                 }
             )
         }
@@ -477,9 +481,14 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                             }
                         }
                         itemsIndexed(visibleAps) { idx, ap ->
+                            val overlap = aps.count { it.band == ap.band && it.channel == ap.channel && it.bssid != ap.bssid }
+                            val bssPenalty = (ap.bssLoadPercent ?: 0).coerceIn(0, 100) / 100f * 0.35f
+                            val overlapPenalty = (overlap * 0.06f).coerceAtMost(0.30f)
+                            val chQuality = (1f - bssPenalty - overlapPenalty).coerceIn(0.35f, 1f)
                             WifiApRowCard(
                                 index = idx + 1,
                                 ap = ap,
+                                channelQuality = chQuality,
                                 onClick = { selectedApDetail = ap }
                             )
                         }
@@ -756,7 +765,7 @@ private fun BandSelectorRow(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun WifiApRowCard(index: Int, ap: WifiAccessPoint, onClick: () -> Unit) {
+private fun WifiApRowCard(index: Int, ap: WifiAccessPoint, channelQuality: Float = 1f, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -798,6 +807,6 @@ private fun WifiApRowCard(index: Int, ap: WifiAccessPoint, onClick: () -> Unit) 
             Text(text = mlo, fontSize = 11.sp, color = StatusGreen, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(2.dp))
-        SegmentedSignalBar(dbm = ap.rssi, modifier = Modifier.fillMaxWidth())
+        SegmentedSignalBar(dbm = ap.rssi, qualityFactor = channelQuality, modifier = Modifier.fillMaxWidth())
     }
 }
