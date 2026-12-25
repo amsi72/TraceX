@@ -30,6 +30,12 @@ interface LanDeviceDao {
     @Query("SELECT * FROM lan_devices ORDER BY lastSeen DESC")
     suspend fun getAll(): List<LanDeviceEntity>
 
+    @Query("SELECT * FROM lan_devices WHERE macOrIp = :key LIMIT 1")
+    suspend fun getByKey(key: String): LanDeviceEntity?
+
+    @Query("UPDATE lan_devices SET customName = :customName, customIcon = :customIcon WHERE macOrIp = :key")
+    suspend fun updateCustomMeta(key: String, customName: String?, customIcon: String?)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(device: LanDeviceEntity)
 

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vt2_tab_test">Teste</string>
+    <string name="vt2_tab_history">Histórico</string>
+    <string name="vt2_tab_stats">Estatísticas</string>
+    <string name="vt2_multi_title">Teste multirresolução (240p → 4K)</string>
+    <string name="vt2_col_res">Res.</string>
+    <string name="vt2_col_play">Play</string>
+    <string name="vt2_col_buffer">Buffer</string>
+    <string name="vt2_col_mbps">Mbps</string>
+    <string name="vt2_col_status">Status</string>
+    <string name="vt2_status_smooth">Fluido</string>
+    <string name="vt2_status_stall">Travamentos</string>
+    <string name="vt2_status_fail">Insuficiente</string>
+    <string name="vt2_status_testing">Testando…</string>
+    <string name="vt2_status_pending">Aguardando</string>
+    <string name="vt2_summary_best">Melhor resolução fluida</string>
+    <string name="vt2_summary_none">Nenhuma fluida</string>
+    <string name="vt2_summary_play">Play total</string>
+    <string name="vt2_summary_buffer">Buffer total</string>
+    <string name="vt2_testing_tier">Testando %1$s (%2$d/%3$d)…</string>
+    <string name="vt2_empty_history">Nenhum teste registrado nesta data.</string>
+    <string name="vt2_empty_stats">Sem dados estatísticos nesta data.</string>
+    <string name="vt2_metric_buffer">Tempo de buffer</string>
+    <string name="vt2_metric_play">Tempo de play</string>
+    <string name="vt2_metric_buffer_label">BufferingTime</string>
+    <string name="vt2_metric_play_label">PlayTime</string>
+    <string name="vt2_details_title">Detalhes por resolução</string>
+    <string name="vt2_network_wifi">Wi-Fi</string>
+    <string name="vt2_network_mobile">Rede móvel</string>
+    <string name="vt2_network_other">Outra rede</string>
+    <string name="vt2_avg_throughput">Vazão média</string>
+    <string name="vt2_rerun">Repetir teste</string>
+    <string name="vt2_pick_date">Selecionar data</string>
+    <string name="vt2_tier_duration">~3 s máx. por resolução</string>
+</resources>

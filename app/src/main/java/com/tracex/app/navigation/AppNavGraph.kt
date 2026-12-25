@@ -91,7 +91,8 @@ fun AppNavGraph(
                 onOpenRouter = { gw ->
                     val safeGw = gw.trim().takeIf { it.isNotBlank() && it != "N/A" && it != "0.0.0.0" } ?: "192.168.1.1"
                     safeNavigate("router/${Uri.encode(safeGw)}")
-                }
+                },
+                onNavigate = safeNavigate
             )
         }
         composable("router") {
@@ -117,6 +118,7 @@ fun AppNavGraph(
             WebVideoTestScreen(onBack = back, initialTab = tabIdx)
         }
         composable("dns_tools") { DnsToolsScreen(onBack = back) }
+        composable("dns_reputation") { com.tracex.app.ui.tools.DnsReputationScreen(onBack = back) }
         composable("whois") { WhoisScreen(onBack = back) }
         composable("ip_calc") { IpCalcScreen(onBack = back) }
         composable("web_crawler") { WebCrawlerScreen(onBack = back) }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -117,6 +118,55 @@ fun DiscoveryHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
             )
             when (tab) {
                 0 -> {
+                    var selectedUpnp by remember { mutableStateOf<UpnpDevice?>(null) }
+                    selectedUpnp?.let { u ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { selectedUpnp = null },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            title = {
+                                Text(u.friendlyName.ifBlank { u.ip }, fontWeight = FontWeight.Bold)
+                            },
+                            text = {
+                                Column(
+                                    modifier = Modifier.then(Modifier.verticalScroll(rememberScrollState())),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    DetailRow(stringResource(R.string.nt2_upnp_friendly), u.friendlyName.ifBlank { "—" })
+                                    DetailRow("IP", u.ip)
+                                    if (u.udn.isNotBlank()) DetailRow("UDN", u.udn)
+                                    if (u.services.isNotEmpty()) DetailRow(stringResource(R.string.nt2_upnp_services), u.services.joinToString("\n"))
+                                    if (u.manufacturer.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_manufacturer), u.manufacturer)
+                                    if (u.manufacturerUrl.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_manufacturer_url), u.manufacturerUrl)
+                                    if (u.modelName.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_model_name), u.modelName)
+                                    if (u.modelUrl.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_model_url), u.modelUrl)
+                                    if (u.modelDescription.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_model_desc), u.modelDescription)
+                                    if (u.modelNumber.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_model_num), u.modelNumber)
+                                    if (u.serialNumber.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_serial), u.serialNumber)
+                                    if (u.presentationUrl.isNotBlank()) DetailRow(stringResource(R.string.nt2_upnp_presentation), u.presentationUrl)
+                                    DetailRow(stringResource(R.string.nt2_upnp_location), u.location)
+                                }
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = { selectedUpnp = null }) {
+                                    Text(stringResource(R.string.close))
+                                }
+                            },
+                            dismissButton = {
+                                if (u.presentationUrl.startsWith("http")) {
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u.presentationUrl))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }) {
+                                        Text(stringResource(R.string.open_external_browser))
+                                    }
+                                }
+                            }
+                        )
+                    }
                     Button(
                         onClick = {
                             scope.launch {
@@ -144,12 +194,33 @@ fun DiscoveryHubScreen(onBack: () -> Unit, initialTab: Int = 0) {
                             }
                         }
                         items(upnpDevices) { d ->
-                            SectionCard(d.friendlyName.ifBlank { d.ip }) {
-                                DetailRow("IP", d.ip)
-                                if (d.manufacturer.isNotBlank()) DetailRow(stringResource(R.string.wifi_vendor), d.manufacturer)
-                                if (d.modelName.isNotBlank()) DetailRow("Model", d.modelName)
-                                DetailRow("Server", d.server)
-                                DetailRow("Location", d.location)
+                            val isMedia = d.friendlyName.contains("tv", true) ||
+                                d.modelName.contains("tv", true) ||
+                                d.modelName.contains("stick", true) ||
+                                d.deviceType.contains("Media", true)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                    .clickable { selectedUpnp = d }
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = if (isMedia) LanDeviceIconHelper.iconForKey("tv") else LanDeviceIconHelper.iconForKey("router"),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(d.friendlyName.ifBlank { d.ip }, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    if (d.manufacturer.isNotBlank()) {
+                                        Text(d.manufacturer, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(d.ip, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         }
                     }

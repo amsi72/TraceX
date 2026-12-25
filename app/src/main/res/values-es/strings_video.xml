@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vt2_tab_test">Prueba</string>
+    <string name="vt2_tab_history">Historial</string>
+    <string name="vt2_tab_stats">Estadísticas</string>
+    <string name="vt2_multi_title">Prueba multirresolución (240p → 4K)</string>
+    <string name="vt2_col_res">Res.</string>
+    <string name="vt2_col_play">Play</string>
+    <string name="vt2_col_buffer">Búfer</string>
+    <string name="vt2_col_mbps">Mbps</string>
+    <string name="vt2_col_status">Estado</string>
+    <string name="vt2_status_smooth">Fluido</string>
+    <string name="vt2_status_stall">Cortes</string>
+    <string name="vt2_status_fail">Insuficiente</string>
+    <string name="vt2_status_testing">Probando…</string>
+    <string name="vt2_status_pending">Pendiente</string>
+    <string name="vt2_summary_best">Mejor resolución fluida</string>
+    <string name="vt2_summary_none">Ninguna fluida</string>
+    <string name="vt2_summary_play">Play total</string>
+    <string name="vt2_summary_buffer">Búfer total</string>
+    <string name="vt2_testing_tier">Probando %1$s (%2$d/%3$d)…</string>
+    <string name="vt2_empty_history">No hay pruebas registradas en esta fecha.</string>
+    <string name="vt2_empty_stats">Sin datos estadísticos en esta fecha.</string>
+    <string name="vt2_metric_buffer">Tiempo de búfer</string>
+    <string name="vt2_metric_play">Tiempo de play</string>
+    <string name="vt2_metric_buffer_label">BufferingTime</string>
+    <string name="vt2_metric_play_label">PlayTime</string>
+    <string name="vt2_details_title">Detalles por resolución</string>
+    <string name="vt2_network_wifi">Wi-Fi</string>
+    <string name="vt2_network_mobile">Datos móviles</string>
+    <string name="vt2_network_other">Otra red</string>
+    <string name="vt2_avg_throughput">Velocidad media</string>
+    <string name="vt2_rerun">Repetir prueba</string>
+    <string name="vt2_pick_date">Seleccionar fecha</string>
+    <string name="vt2_tier_duration">~3 s máx. por resolución</string>
+</resources>

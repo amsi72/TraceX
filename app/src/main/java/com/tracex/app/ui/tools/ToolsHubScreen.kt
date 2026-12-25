@@ -43,6 +43,7 @@ fun ToolsHubScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
         R.string.tool_traceroute to "traceroute",
         R.string.tool_port_scanner to "port_scan",
         R.string.tool_dns_tools to "dns_tools",
+        R.string.tl2_dns_rep_title to "dns_reputation",
         R.string.tool_whois to "whois",
         R.string.tool_ip_calc to "ip_calc",
         R.string.tool_web_crawler to "web_crawler",

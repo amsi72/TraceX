@@ -6,6 +6,8 @@ import android.net.VpnService
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -231,38 +238,149 @@ fun DnsToolsScreen(onBack: () -> Unit) {
 
 @Composable
 fun WhoisScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(TargetHostHolder.consume("github.com")) }
-    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var rawText by remember { mutableStateOf("") }
+    var checkedTarget by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
 
-    Scaffold(topBar = { TraceXTopBar(stringResource(R.string.tool_whois), onBack) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = com.tracex.app.ui.components.sanitizeHostInput(it) },
-                label = { Text(stringResource(R.string.ip_or_domain)) },
-                singleLine = true,
-                keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
-                colors = traceXOutlinedTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    scope.launch {
-                        loading = true
-                        lines = ToolsEngine.whoisQuery(query).lines()
-                        loading = false
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val annotatedWhois = remember(rawText, primaryColor) {
+        if (rawText.isBlank()) return@remember androidx.compose.ui.text.AnnotatedString("")
+        val pattern = Regex("""(https?://[^\s,]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})""")
+        androidx.compose.ui.text.buildAnnotatedString {
+            var last = 0
+            pattern.findAll(rawText).forEach { m ->
+                if (m.range.first > last) append(rawText.substring(last, m.range.first))
+                val token = m.value
+                val targetUrl = if (token.startsWith("http")) token else "mailto:$token"
+                pushStringAnnotation(tag = "LINK", annotation = targetUrl)
+                pushStyle(
+                    androidx.compose.ui.text.SpanStyle(
+                        color = primaryColor,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                    )
+                )
+                append(token)
+                pop()
+                pop()
+                last = m.range.last + 1
+            }
+            if (last < rawText.length) append(rawText.substring(last))
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TraceXTopBar(
+                title = stringResource(R.string.tool_whois),
+                onBack = onBack,
+                actions = {
+                    if (rawText.isNotBlank()) {
+                        androidx.compose.material3.IconButton(onClick = {
+                            runCatching {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "WHOIS $checkedTarget")
+                                    putExtra(Intent.EXTRA_TEXT, rawText)
+                                }
+                                context.startActivity(Intent.createChooser(send, checkedTarget).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.material.icons.Icons.Default.Share,
+                                contentDescription = stringResource(R.string.tl2_whois_share)
+                            )
+                        }
                     }
-                },
-                enabled = !loading,
-                colors = traceXPrimaryButtonColors(),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.whois_action)) }
+                }
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = com.tracex.app.ui.components.sanitizeHostInput(it) },
+                    label = { Text(stringResource(R.string.ip_or_domain)) },
+                    singleLine = true,
+                    keyboardOptions = com.tracex.app.ui.components.uriKeyboardOptions(),
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.TextButton(
+                    enabled = !loading,
+                    onClick = {
+                        val t = query.trim()
+                        if (t.isNotBlank()) {
+                            checkedTarget = t
+                            scope.launch {
+                                loading = true
+                                rawText = ToolsEngine.whoisQuery(t)
+                                loading = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("WHOIS", fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, color = primaryColor)
+                }
+            }
             if (loading) {
                 androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            TerminalOutputBox(lines = lines, modifier = Modifier.weight(1f))
+            if (checkedTarget.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.tl2_whois_header, checkedTarget),
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (rawText.isNotBlank()) {
+                androidx.compose.foundation.text.selection.SelectionContainer(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(
+                            androidx.compose.material3.MaterialTheme.colorScheme.surface,
+                            androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                        )
+                        .border(
+                            1.dp,
+                            androidx.compose.material3.MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        androidx.compose.foundation.text.ClickableText(
+                            text = annotatedWhois,
+                            style = androidx.compose.ui.text.TextStyle(
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            ),
+                            onClick = { offset ->
+                                annotatedWhois.getStringAnnotations("LINK", offset, offset).firstOrNull()?.let { ann ->
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ann.item)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }

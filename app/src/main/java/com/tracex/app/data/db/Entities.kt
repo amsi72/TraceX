@@ -20,7 +20,9 @@ data class LanDeviceEntity(
     val hostname: String,
     val vendor: String,
     val lastSeen: Long = System.currentTimeMillis(),
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val customName: String? = null,
+    val customIcon: String? = null
 )
 
 @Entity(tableName = "speed_records")

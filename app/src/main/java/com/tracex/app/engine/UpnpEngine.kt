@@ -22,7 +22,15 @@ data class UpnpDevice(
     val usn: String,
     val friendlyName: String = "",
     val manufacturer: String = "",
+    val manufacturerUrl: String = "",
     val modelName: String = "",
+    val modelUrl: String = "",
+    val modelDescription: String = "",
+    val modelNumber: String = "",
+    val serialNumber: String = "",
+    val presentationUrl: String = "",
+    val udn: String = "",
+    val services: List<String> = emptyList(),
     val deviceType: String = ""
 )
 
@@ -78,7 +86,6 @@ class UpnpEngine(private val context: Context) {
                             usn = headers["usn"] ?: ""
                         )
                     } catch (_: SocketTimeoutException) {
-                        // Keep listening until the 2.8s discovery window completes
                     } catch (_: Exception) {
                         break
                     }
@@ -103,10 +110,20 @@ class UpnpEngine(private val context: Context) {
             val regex = Regex("""<$name[^>]*>(.*?)</$name>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
             return regex.find(xml)?.groupValues?.getOrNull(1)?.trim().orEmpty()
         }
+        val svcRegex = Regex("""<serviceType[^>]*>(.*?)</serviceType>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val svcList = svcRegex.findAll(xml).map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.distinct().toList()
         return dev.copy(
             friendlyName = tag("friendlyName"),
             manufacturer = tag("manufacturer"),
+            manufacturerUrl = tag("manufacturerURL"),
             modelName = tag("modelName"),
+            modelUrl = tag("modelURL"),
+            modelDescription = tag("modelDescription"),
+            modelNumber = tag("modelNumber"),
+            serialNumber = tag("serialNumber"),
+            presentationUrl = tag("presentationURL"),
+            udn = tag("UDN"),
+            services = svcList,
             deviceType = tag("deviceType")
         )
     }

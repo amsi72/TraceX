@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vt2_tab_test">Test</string>
+    <string name="vt2_tab_history">History</string>
+    <string name="vt2_tab_stats">Statistics</string>
+    <string name="vt2_multi_title">Multi-resolution test (240p → 4K)</string>
+    <string name="vt2_col_res">Res.</string>
+    <string name="vt2_col_play">Play</string>
+    <string name="vt2_col_buffer">Buffer</string>
+    <string name="vt2_col_mbps">Mbps</string>
+    <string name="vt2_col_status">Status</string>
+    <string name="vt2_status_smooth">Smooth</string>
+    <string name="vt2_status_stall">Stalls</string>
+    <string name="vt2_status_fail">Insufficient</string>
+    <string name="vt2_status_testing">Testing…</string>
+    <string name="vt2_status_pending">Pending</string>
+    <string name="vt2_summary_best">Best smooth resolution</string>
+    <string name="vt2_summary_none">None smooth</string>
+    <string name="vt2_summary_play">Total play</string>
+    <string name="vt2_summary_buffer">Total buffer</string>
+    <string name="vt2_testing_tier">Testing %1$s (%2$d/%3$d)…</string>
+    <string name="vt2_empty_history">No tests recorded on this date.</string>
+    <string name="vt2_empty_stats">No statistics data on this date.</string>
+    <string name="vt2_metric_buffer">Buffering time</string>
+    <string name="vt2_metric_play">Play time</string>
+    <string name="vt2_metric_buffer_label">BufferingTime</string>
+    <string name="vt2_metric_play_label">PlayTime</string>
+    <string name="vt2_details_title">Per-resolution details</string>
+    <string name="vt2_network_wifi">Wi-Fi</string>
+    <string name="vt2_network_mobile">Mobile data</string>
+    <string name="vt2_network_other">Other network</string>
+    <string name="vt2_avg_throughput">Avg. throughput</string>
+    <string name="vt2_rerun">Re-run test</string>
+    <string name="vt2_pick_date">Pick date</string>
+    <string name="vt2_tier_duration">~3 s max per resolution</string>
+</resources>

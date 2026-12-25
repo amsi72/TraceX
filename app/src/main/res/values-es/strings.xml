@@ -439,8 +439,8 @@
     <string name="shizuku_install">Instalar Shizuku</string>
     <string name="perm_shizuku_title">Shizuku (MAC en LAN)</string>
     <string name="perm_shizuku_desc">Permite leer la tabla ARP del sistema sin root para mostrar la dirección MAC de todos los dispositivos en el Escáner LAN.</string>
-    <string name="dd_split_brasil">Brasil — 8 servicios monitoreados</string>
-    <string name="dd_split_global">Global — 8 servicios monitoreados</string>
+    <string name="dd_split_brasil">Brasil</string>
+    <string name="dd_split_global">Global</string>
     <string name="status_tab_cloud">Cloud y APIs</string>
     <string name="status_tab_dns">DNS y Backbone</string>
     <string name="status_tab_mysites">Mis Sitios</string>

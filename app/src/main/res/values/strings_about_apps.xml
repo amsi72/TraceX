@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_other_apps_title">Conheça meus outros apps</string>
+    <string name="about_app_download">Baixar</string>
+    <string name="about_app_wifidb_desc">Cofre offline seguro de redes e senhas Wi-Fi com AES-256-GCM, biometria, QR Code e backup criptografado.</string>
+    <string name="about_app_calcfloat_desc">Calculadora flutuante redimensionável com controle de transparência, temas e fita estilo bobina.</string>
+    <string name="about_app_clipfloat_desc">Gerenciador flutuante de área de transferência acionado por Quick Settings Tile, com pin e edição.</string>
+    <string name="about_app_corterapido_desc">Editor rápido de vídeos offline e sem anúncios: corte preciso, junção, crop, silêncios e split.</string>
+    <string name="about_app_notchkey_desc">Atalhos por gestos no recorte da câmera ou barra de status com lanterna, automações e QR offline.</string>
+</resources>

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -65,6 +66,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tracex.app.R
 import com.tracex.app.data.db.AppDatabase
 import com.tracex.app.data.db.FavoriteHostEntity
+import com.tracex.app.data.db.LanDeviceEntity
 import com.tracex.app.engine.LanHostResult
 import com.tracex.app.engine.LanScanProgress
 import com.tracex.app.engine.LanScannerEngine
@@ -108,7 +110,9 @@ fun LanScanScreen(
     var query by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
     var selectedHost by remember { mutableStateOf<LanHostResult?>(null) }
+    var editingHost by remember { mutableStateOf<LanHostResult?>(null) }
     val historyDevices by db.lanDeviceDao().observeAll().collectAsState(initial = emptyList())
+    val customMetaMap = remember(historyDevices) { historyDevices.associateBy { it.macOrIp } }
     val shizukuStatus by ShizukuManager.status.collectAsState()
     var prevShizukuStatus by remember { mutableStateOf(shizukuStatus) }
 
@@ -169,9 +173,54 @@ fun LanScanScreen(
             h.mac.contains(query, ignoreCase = true)
     }
 
+    editingHost?.let { host ->
+        val key = if (host.mac.contains(":")) host.mac else host.ip
+        val existingMeta = customMetaMap[key] ?: customMetaMap[host.ip]
+        EditLanDeviceDialog(
+            host = host,
+            initialName = existingMeta?.customName.orEmpty(),
+            initialIcon = existingMeta?.customIcon ?: LanDeviceIconHelper.inferKey(host),
+            onDismiss = { editingHost = null },
+            onReset = {
+                scope.launch {
+                    db.lanDeviceDao().updateCustomMeta(key, null, null)
+                    editingHost = null
+                }
+            },
+            onSave = { newName, newIcon ->
+                scope.launch {
+                    val trimmed = newName.trim().ifBlank { null }
+                    val existing = db.lanDeviceDao().getByKey(key)
+                    if (existing != null) {
+                        db.lanDeviceDao().updateCustomMeta(key, trimmed, newIcon)
+                    } else {
+                        db.lanDeviceDao().upsert(
+                            LanDeviceEntity(
+                                macOrIp = key,
+                                ip = host.ip,
+                                hostname = host.hostname,
+                                vendor = host.vendor,
+                                customName = trimmed,
+                                customIcon = newIcon
+                            )
+                        )
+                    }
+                    editingHost = null
+                }
+            }
+        )
+    }
+
     selectedHost?.let { host ->
+        val key = if (host.mac.contains(":")) host.mac else host.ip
+        val meta = customMetaMap[key] ?: customMetaMap[host.ip]
         LanHostDetailDialog(
             host = host,
+            customMeta = meta,
+            onEdit = {
+                selectedHost = null
+                editingHost = host
+            },
             onDismiss = { selectedHost = null },
             onOpenWeb = {
                 val scheme = if (host.openPorts.contains(443)) "https" else "http"
@@ -186,7 +235,7 @@ fun LanScanScreen(
                 scope.launch {
                     db.favoriteHostDao().insert(
                         FavoriteHostEntity(
-                            label = host.hostname.ifBlank { host.ip },
+                            label = meta?.customName?.ifBlank { null } ?: host.hostname.ifBlank { host.ip },
                             host = host.ip,
                             port = host.openPorts.firstOrNull() ?: 80
                         )
@@ -332,7 +381,14 @@ fun LanScanScreen(
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(hosts, key = { it.ip }) { host ->
-                            LanHostCard(host = host, onClick = { selectedHost = host })
+                            val key = if (host.mac.contains(":")) host.mac else host.ip
+                            val meta = customMetaMap[key] ?: customMetaMap[host.ip]
+                            LanHostCard(
+                                host = host,
+                                customMeta = meta,
+                                onEdit = { editingHost = host },
+                                onClick = { selectedHost = host }
+                            )
                         }
                     }
                 }
@@ -432,18 +488,17 @@ private fun ShizukuLanBanner(
 }
 
 @Composable
-fun SubnetScanScreen(
-    onBack: () -> Unit,
-    onNavigate: (String) -> Unit = {}
+private fun LanHostCard(
+    host: LanHostResult,
+    customMeta: LanDeviceEntity?,
+    onEdit: () -> Unit,
+    onClick: () -> Unit
 ) {
-    LanScanScreen(onBack = onBack, onNavigate = onNavigate, initialTab = 1)
-}
-
-@Composable
-private fun LanHostCard(host: LanHostResult, onClick: () -> Unit) {
     val hasRealMac = host.mac.contains(":")
     val macDisplay = if (hasRealMac) host.mac else stringResource(R.string.lan_mac_restricted)
     val macColor = if (hasRealMac) StatusGreen else StatusAmber
+    val displayName = customMeta?.customName?.takeIf { it.isNotBlank() } ?: host.hostname
+    val deviceIcon = LanDeviceIconHelper.resolveIcon(customMeta?.customIcon, host)
 
     Row(
         modifier = Modifier
@@ -454,27 +509,41 @@ private fun LanHostCard(host: LanHostResult, onClick: () -> Unit) {
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                .clickable(onClick = onEdit),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = deviceIcon,
+                contentDescription = null,
+                tint = if (host.isGateway) StatusOrange else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.size(10.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (host.hostname.isNotBlank()) {
-                Text(host.hostname, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (displayName.isNotBlank()) {
+                Text(displayName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             Text(
                 text = "${host.ip}  •  ${host.latencyMs} ms",
-                fontWeight = if (host.hostname.isBlank()) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (displayName.isBlank()) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.primary
             )
             // MAC ALWAYS DISPLAYED ON EVERY DEVICE
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "MAC: $macDisplay",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = macColor
-                )
-            }
+            Text(
+                text = "MAC: $macDisplay",
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = macColor
+            )
             Text(
                 text = if (host.vendor != "N/D") host.vendor else host.macSource,
                 fontSize = 11.sp,
@@ -482,12 +551,15 @@ private fun LanHostCard(host: LanHostResult, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (host.isGateway) LanBadge("G", StatusOrange)
                 if (host.hasWeb) LanBadge("W", MaterialTheme.colorScheme.primary)
                 if (host.hasBonjour) LanBadge("B", Color(0xFF8D6E63))
                 if (host.hasIpv6) LanBadge("6", StatusPurple)
                 if (host.respondedPing) LanBadge("P", StatusGreen)
+                IconButton(onClick = onEdit, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.nt2_edit_device), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                }
             }
             if (host.openPorts.isNotEmpty()) {
                 Text(
@@ -503,17 +575,115 @@ private fun LanHostCard(host: LanHostResult, onClick: () -> Unit) {
 }
 
 @Composable
+private fun EditLanDeviceDialog(
+    host: LanHostResult,
+    initialName: String,
+    initialIcon: String,
+    onDismiss: () -> Unit,
+    onReset: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var nameInput by remember { mutableStateOf(initialName) }
+    var selectedIcon by remember { mutableStateOf(initialIcon) }
+    val options = LanDeviceIconHelper.options
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.nt2_edit_device), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "${host.ip} • ${host.mac}",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text(stringResource(R.string.nt2_custom_name)) },
+                    placeholder = { Text(host.hostname.ifBlank { host.ip }) },
+                    singleLine = true,
+                    colors = traceXOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(stringResource(R.string.nt2_choose_icon), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    options.chunked(4).forEach { rowItems ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowItems.forEach { opt ->
+                                val sel = selectedIcon == opt.key
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                            else MaterialTheme.colorScheme.background
+                                        )
+                                        .border(
+                                            width = if (sel) 1.5.dp else 1.dp,
+                                            color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { selectedIcon = opt.key }
+                                        .padding(vertical = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = opt.icon,
+                                        contentDescription = opt.label,
+                                        tint = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(opt.label, fontSize = 8.5.sp, maxLines = 1)
+                                }
+                            }
+                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(nameInput, selectedIcon) }, colors = traceXPrimaryButtonColors()) {
+                Text(stringResource(R.string.nt2_save))
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onReset) { Text(stringResource(R.string.nt2_reset_auto), fontSize = 11.sp) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), fontSize = 11.sp) }
+            }
+        }
+    )
+}
+
+@Composable
 private fun LanHostDetailDialog(
     host: LanHostResult,
+    customMeta: LanDeviceEntity?,
+    onEdit: () -> Unit,
     onDismiss: () -> Unit,
     onOpenWeb: () -> Unit,
     onSaveFavorite: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
     val hasRealMac = host.mac.contains(":")
+    val title = customMeta?.customName?.takeIf { it.isNotBlank() } ?: host.hostname.ifBlank { host.ip }
+    val icon = LanDeviceIconHelper.resolveIcon(customMeta?.customIcon, host)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(host.hostname.ifBlank { host.ip }, fontWeight = FontWeight.Bold) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.nt2_edit_device), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DetailRow("IP", host.ip)

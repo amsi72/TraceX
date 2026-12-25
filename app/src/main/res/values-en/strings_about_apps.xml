@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_other_apps_title">Check out my other apps</string>
+    <string name="about_app_download">Download</string>
+    <string name="about_app_wifidb_desc">Secure offline vault for Wi-Fi networks and passwords with AES-256-GCM, biometrics, QR Code, and encrypted backup.</string>
+    <string name="about_app_calcfloat_desc">Resizable floating calculator with opacity control, themes, and paper-tape history.</string>
+    <string name="about_app_clipfloat_desc">Floating clipboard manager launched via Quick Settings Tile with pinning and editing.</string>
+    <string name="about_app_corterapido_desc">Fast ad-free offline video editor: precise trim, merge, crop, silence cut, and split.</string>
+    <string name="about_app_notchkey_desc">Gesture shortcuts on the camera cutout or status bar with flashlight, automations, and offline QR.</string>
+</resources>

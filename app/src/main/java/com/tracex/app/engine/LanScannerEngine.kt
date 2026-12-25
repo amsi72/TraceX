@@ -189,13 +189,18 @@ class LanScannerEngine(private val context: Context) {
             val sorted = foundByIp.values.sortedBy { ipToLong(it.ip) }
             sorted.forEach { h ->
                 runCatching {
+                    val key = if (h.mac.contains(":")) h.mac else h.ip
+                    val existing = dao?.getByKey(key) ?: if (key != h.ip) dao?.getByKey(h.ip) else null
                     dao?.upsert(
                         LanDeviceEntity(
-                            macOrIp = if (h.mac.contains(":")) h.mac else h.ip,
+                            macOrIp = key,
                             ip = h.ip,
-                            hostname = h.hostname,
-                            vendor = h.vendor,
-                            lastSeen = System.currentTimeMillis()
+                            hostname = h.hostname.ifBlank { existing?.hostname.orEmpty() },
+                            vendor = h.vendor.takeIf { it != "Desconhecido" && it != "N/D" } ?: existing?.vendor ?: h.vendor,
+                            lastSeen = System.currentTimeMillis(),
+                            isFavorite = existing?.isFavorite ?: false,
+                            customName = existing?.customName,
+                            customIcon = existing?.customIcon
                         )
                     )
                 }

@@ -33,7 +33,8 @@ data class TracerouteHop(
 data class PortScanResult(
     val port: Int,
     val service: String,
-    val isOpen: Boolean
+    val isOpen: Boolean,
+    val description: String = ""
 )
 
 data class IpGeoInfo(
@@ -44,7 +45,18 @@ data class IpGeoInfo(
     val isp: String,
     val asn: String,
     val lat: Double?,
-    val lon: Double?
+    val lon: Double?,
+    val countryCode: String = "",
+    val org: String = "",
+    val postal: String = "",
+    val currency: String = "",
+    val continent: String = ""
+)
+
+data class PortSpec(
+    val port: Int,
+    val service: String,
+    val description: String
 )
 
 object ToolsEngine {
@@ -54,25 +66,117 @@ object ToolsEngine {
         .followRedirects(true)
         .build()
 
-    val commonPorts = listOf(
-        21 to "FTP",
-        22 to "SSH",
-        23 to "Telnet",
-        25 to "SMTP",
-        53 to "DNS",
-        80 to "HTTP",
-        110 to "POP3",
-        139 to "NetBIOS",
-        143 to "IMAP",
-        443 to "HTTPS",
-        445 to "SMB",
-        554 to "RTSP",
-        3306 to "MySQL",
-        3389 to "RDP",
-        5432 to "PostgreSQL",
-        8080 to "HTTP-Alt",
-        8443 to "HTTPS-Alt"
+    val detailedPorts = listOf(
+        PortSpec(1, "tcpmux", "TCP Port Service Multiplexer"),
+        PortSpec(3, "compressnet", "Compression Process"),
+        PortSpec(7, "echo", "Echo Protocol"),
+        PortSpec(9, "discard", "Discard Protocol"),
+        PortSpec(13, "daytime", "Daytime Protocol"),
+        PortSpec(17, "qotd", "Quote of the Day"),
+        PortSpec(19, "chargen", "Character Generator Protocol"),
+        PortSpec(20, "ftp-data", "File Transfer Protocol [Data]"),
+        PortSpec(21, "ftp", "File Transfer Protocol [Control]"),
+        PortSpec(22, "ssh", "The Secure Shell (SSH) Protocol"),
+        PortSpec(23, "telnet", "Telnet Remote Terminal"),
+        PortSpec(25, "smtp", "Simple Mail Transfer Protocol"),
+        PortSpec(37, "time", "Time Protocol"),
+        PortSpec(42, "nameserver", "Host Name Server"),
+        PortSpec(43, "whois", "WHOIS Directory Service"),
+        PortSpec(53, "domain", "Domain Name System (DNS)"),
+        PortSpec(69, "tftp", "Trivial File Transfer Protocol"),
+        PortSpec(70, "gopher", "Gopher Protocol"),
+        PortSpec(79, "finger", "Finger User Info"),
+        PortSpec(80, "http", "World Wide Web HTTP"),
+        PortSpec(88, "kerberos", "Kerberos Authentication"),
+        PortSpec(110, "pop3", "Post Office Protocol v3"),
+        PortSpec(111, "sunrpc", "ONC RPC Portmapper"),
+        PortSpec(113, "ident", "Authentication Service"),
+        PortSpec(119, "nntp", "Network News Transfer Protocol"),
+        PortSpec(123, "ntp", "Network Time Protocol"),
+        PortSpec(135, "msrpc", "Microsoft RPC Endpoint Mapper"),
+        PortSpec(137, "netbios-ns", "NetBIOS Name Service"),
+        PortSpec(138, "netbios-dgm", "NetBIOS Datagram Service"),
+        PortSpec(139, "netbios-ssn", "NetBIOS Session Service"),
+        PortSpec(143, "imap", "Internet Message Access Protocol"),
+        PortSpec(161, "snmp", "Simple Network Management"),
+        PortSpec(179, "bgp", "Border Gateway Protocol"),
+        PortSpec(194, "irc", "Internet Relay Chat"),
+        PortSpec(389, "ldap", "Lightweight Directory Access"),
+        PortSpec(443, "https", "HTTP over TLS/SSL"),
+        PortSpec(445, "microsoft-ds", "SMB Direct-hosted File Sharing"),
+        PortSpec(465, "smtps", "SMTP over TLS/SSL"),
+        PortSpec(500, "isakmp", "IKE VPN Key Exchange"),
+        PortSpec(512, "exec", "Remote Process Execution"),
+        PortSpec(513, "login", "Remote Login"),
+        PortSpec(514, "shell", "Syslog / Remote Shell"),
+        PortSpec(515, "printer", "LPD Print Spooler"),
+        PortSpec(548, "afp", "Apple Filing Protocol"),
+        PortSpec(554, "rtsp", "Real Time Streaming Protocol"),
+        PortSpec(587, "submission", "Mail Message Submission"),
+        PortSpec(631, "ipp", "Internet Printing Protocol"),
+        PortSpec(636, "ldaps", "LDAP over TLS/SSL"),
+        PortSpec(873, "rsync", "Rsync File Synchronization"),
+        PortSpec(993, "imaps", "IMAP over TLS/SSL"),
+        PortSpec(995, "pop3s", "POP3 over TLS/SSL"),
+        PortSpec(1080, "socks", "SOCKS Proxy"),
+        PortSpec(1194, "openvpn", "OpenVPN Tunnel"),
+        PortSpec(1433, "ms-sql-s", "Microsoft SQL Server"),
+        PortSpec(1521, "oracle", "Oracle Database Listener"),
+        PortSpec(1723, "pptp", "Point-to-Point Tunneling"),
+        PortSpec(1883, "mqtt", "MQTT IoT Messaging"),
+        PortSpec(2049, "nfs", "Network File System"),
+        PortSpec(2082, "cpanel", "cPanel Web Control"),
+        PortSpec(2083, "cpanel-ssl", "cPanel SSL Web Control"),
+        PortSpec(2181, "zookeeper", "Apache ZooKeeper"),
+        PortSpec(2375, "docker", "Docker Engine API"),
+        PortSpec(3000, "http-dev", "Web App / Node Dev Server"),
+        PortSpec(3128, "squid-http", "Squid HTTP Proxy"),
+        PortSpec(3306, "mysql", "MySQL / MariaDB Database"),
+        PortSpec(3389, "ms-wbt-server", "Remote Desktop Protocol (RDP)"),
+        PortSpec(3690, "svn", "Subversion Version Control"),
+        PortSpec(4500, "nat-t", "IPsec NAT Traversal"),
+        PortSpec(5000, "upnp", "UPnP / Flask / Synology"),
+        PortSpec(5060, "sip", "Session Initiation Protocol"),
+        PortSpec(5222, "xmpp", "XMPP / Jabber Messaging"),
+        PortSpec(5353, "mdns", "Multicast DNS / Bonjour"),
+        PortSpec(5432, "postgresql", "PostgreSQL Database"),
+        PortSpec(5555, "adb", "Android Debug Bridge (ADB)"),
+        PortSpec(5900, "vnc", "Virtual Network Computing"),
+        PortSpec(6379, "redis", "Redis Key-Value Store"),
+        PortSpec(6443, "k8s-api", "Kubernetes API Server"),
+        PortSpec(7000, "airplay", "AirPlay / Control"),
+        PortSpec(8000, "http-alt", "HTTP Alternative / Streaming"),
+        PortSpec(8008, "cast", "Google Cast / HTTP Alt"),
+        PortSpec(8080, "http-proxy", "HTTP Alternate / Proxy"),
+        PortSpec(8081, "http-admin", "HTTP Alternate Admin"),
+        PortSpec(8086, "influxdb", "InfluxDB HTTP API"),
+        PortSpec(8443, "https-alt", "HTTPS Alternate"),
+        PortSpec(8883, "mqtts", "MQTT over TLS/SSL"),
+        PortSpec(8888, "sun-answerbook", "HTTP Alt / Jupyter"),
+        PortSpec(9000, "cslistener", "Portainer / Sonar / PHP-FPM"),
+        PortSpec(9090, "zeus-admin", "Prometheus / Cockpit Web"),
+        PortSpec(9100, "jetdirect", "HP JetDirect Raw Printing"),
+        PortSpec(9200, "elasticsearch", "Elasticsearch HTTP API"),
+        PortSpec(9443, "tungsten-https", "HTTPS Management Console"),
+        PortSpec(10000, "webmin", "Webmin Admin Interface"),
+        PortSpec(11211, "memcache", "Memcached Cache"),
+        PortSpec(27017, "mongodb", "MongoDB Database"),
+        PortSpec(32400, "plex", "Plex Media Server"),
+        PortSpec(51820, "wireguard", "WireGuard VPN")
     )
+
+    val commonPorts = detailedPorts.map { it.port to it.service }
+    private val portDescMap = detailedPorts.associate { it.port to it.description }
+
+    fun portDescription(port: Int): String = portDescMap[port] ?: "TCP Port $port"
+
+    fun countryCodeToFlag(code: String): String {
+        val c = code.trim().uppercase()
+        if (c.length != 2 || !c[0].isLetter() || !c[1].isLetter()) return "🌐"
+        val first = Character.codePointAt(c, 0) - 0x41 + 0x1F1E6
+        val second = Character.codePointAt(c, 1) - 0x41 + 0x1F1E6
+        return String(Character.toChars(first)) + String(Character.toChars(second))
+    }
 
     fun pingFlow(host: String, protocol: String = "ICMP", count: Int = 6, port: Int = 80): Flow<String> = flow {
         val cleanHost = host.trim()
@@ -266,7 +370,12 @@ object ToolsEngine {
                                     true
                                 }
                             }.getOrDefault(false)
-                            if (open) PortScanResult(port = port, service = serviceMap[port] ?: "TCP/$port", isOpen = true) else null
+                            if (open) PortScanResult(
+                                port = port,
+                                service = serviceMap[port] ?: "TCP/$port",
+                                isOpen = true,
+                                description = portDescription(port)
+                            ) else null
                         }
                     }
                 }.awaitAll().filterNotNull()
@@ -296,7 +405,8 @@ object ToolsEngine {
                             PortScanResult(
                                 port = port,
                                 service = serviceMap[port] ?: "TCP/$port",
-                                isOpen = open
+                                isOpen = open,
+                                description = portDescription(port)
                             )
                         }
                     }
@@ -308,13 +418,28 @@ object ToolsEngine {
         val target = domainOrIp.trim()
         if (target.isBlank()) return@withContext "Informe um domínio ou IP."
 
-        // Primary: TCP port 43 WHOIS
+        // Primary: TCP port 43 WHOIS following IANA -> Registry -> Registrar WHOIS Server
         val port43 = runCatching {
             val firstResp = queryWhoisServer("whois.iana.org", target)
             val referLine = firstResp.lines().firstOrNull { it.startsWith("refer:", ignoreCase = true) }
             val referServer = referLine?.substringAfter(":")?.trim()
             if (!referServer.isNullOrBlank()) {
-                "=== $referServer ===\n" + queryWhoisServer(referServer, target)
+                val registryResp = queryWhoisServer(referServer, target)
+                val registrarServer = registryResp.lines()
+                    .firstOrNull { it.trim().startsWith("Registrar WHOIS Server:", ignoreCase = true) }
+                    ?.substringAfter(":")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals(referServer, ignoreCase = true) }
+                if (registrarServer != null) {
+                    val regResp = runCatching { queryWhoisServer(registrarServer, target) }.getOrNull()
+                    if (!regResp.isNullOrBlank()) {
+                        "[Querying $referServer]\n[$registrarServer]\n\n$regResp\n\n--- $referServer ---\n$registryResp"
+                    } else {
+                        "[Querying $referServer]\n[$referServer]\n\n$registryResp"
+                    }
+                } else {
+                    "[Querying $referServer]\n[$referServer]\n\n$registryResp"
+                }
             } else {
                 firstResp
             }
@@ -329,12 +454,12 @@ object ToolsEngine {
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("RDAP HTTP ${resp.code}")
                 val obj = JSONObject(resp.body?.string().orEmpty())
-                val sb = StringBuilder("=== RDAP (HTTPS) ===\n")
+                val sb = StringBuilder("[Querying rdap.org]\n\n")
                 sb.append("Handle: ").append(obj.optString("handle", target)).append("\n")
-                sb.append("Name: ").append(obj.optString("ldhName", obj.optString("name", target))).append("\n")
+                sb.append("Domain Name: ").append(obj.optString("ldhName", obj.optString("name", target))).append("\n")
                 obj.optJSONArray("status")?.let { st ->
                     val statuses = (0 until st.length()).map { st.optString(it) }
-                    if (statuses.isNotEmpty()) sb.append("Status: ").append(statuses.joinToString(", ")).append("\n")
+                    if (statuses.isNotEmpty()) sb.append("Domain Status: ").append(statuses.joinToString(", ")).append("\n")
                 }
                 obj.optJSONArray("events")?.let { ev ->
                     for (i in 0 until ev.length()) {
@@ -344,7 +469,7 @@ object ToolsEngine {
                 }
                 obj.optJSONArray("nameservers")?.let { ns ->
                     val list = (0 until ns.length()).mapNotNull { ns.optJSONObject(it)?.optString("ldhName") }
-                    if (list.isNotEmpty()) sb.append("Nameservers: ").append(list.joinToString(", ")).append("\n")
+                    if (list.isNotEmpty()) list.forEach { sb.append("Name Server: ").append(it).append("\n") }
                 }
                 sb.toString()
             }
@@ -353,8 +478,8 @@ object ToolsEngine {
 
     private fun queryWhoisServer(server: String, query: String): String {
         Socket().use { socket ->
-            socket.connect(InetSocketAddress(server, 43), 3500)
-            socket.soTimeout = 3500
+            socket.connect(InetSocketAddress(server, 43), 4000)
+            socket.soTimeout = 4000
             socket.getOutputStream().write("$query\r\n".toByteArray(Charsets.UTF_8))
             socket.getOutputStream().flush()
             return socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
@@ -374,6 +499,7 @@ object ToolsEngine {
                 val obj = JSONObject(resp.body?.string().orEmpty())
                 if (!obj.optBoolean("success", false)) return@runCatching null
                 val conn = obj.optJSONObject("connection")
+                val curr = obj.optJSONObject("currency")
                 IpGeoInfo(
                     query = obj.optString("ip", resolvedIp),
                     country = obj.optString("country", "N/A"),
@@ -382,7 +508,12 @@ object ToolsEngine {
                     isp = conn?.optString("isp", "N/A")?.ifBlank { "N/A" } ?: "N/A",
                     asn = conn?.optInt("asn")?.takeIf { it > 0 }?.let { "AS$it" } ?: "N/A",
                     lat = obj.optDouble("latitude").takeIf { !it.isNaN() },
-                    lon = obj.optDouble("longitude").takeIf { !it.isNaN() }
+                    lon = obj.optDouble("longitude").takeIf { !it.isNaN() },
+                    countryCode = obj.optString("country_code", ""),
+                    org = conn?.optString("org", "")?.ifBlank { conn.optString("isp", "") }.orEmpty(),
+                    postal = obj.optString("postal", ""),
+                    currency = curr?.optString("code", "").orEmpty(),
+                    continent = obj.optString("continent", "")
                 )
             }
         }.getOrNull()?.let { return@withContext it }
@@ -402,7 +533,10 @@ object ToolsEngine {
                     isp = obj.optString("isp", "N/A"),
                     asn = obj.optString("as", "N/A"),
                     lat = obj.optDouble("lat").takeIf { !it.isNaN() },
-                    lon = obj.optDouble("lon").takeIf { !it.isNaN() }
+                    lon = obj.optDouble("lon").takeIf { !it.isNaN() },
+                    countryCode = obj.optString("countryCode", ""),
+                    org = obj.optString("org", ""),
+                    postal = obj.optString("zip", "")
                 )
             }
         }.getOrNull()

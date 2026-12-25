@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -661,7 +663,11 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                     val isTesting = stabilityJob?.isActive == true
                     val isConnected = liveRssi > -115
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .padding(bottom = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -720,6 +726,7 @@ fun WifiAnalyzeScreen(onBack: () -> Unit) {
                         ) {
                             Text(if (isTesting) stringResource(R.string.cancel) else stringResource(R.string.wifi_stability_test))
                         }
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
             }

@@ -3,7 +3,11 @@ package com.tracex.app.ui.system
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,6 +64,52 @@ import com.tracex.app.ui.components.InAppUpdateDialog
 import com.tracex.app.ui.components.TraceXCloseOnlyTopBar
 import com.tracex.app.ui.theme.traceXSwitchColors
 import kotlinx.coroutines.launch
+
+private data class OtherAppItem(
+    val name: String,
+    val version: String,
+    @DrawableRes val iconRes: Int,
+    @StringRes val descRes: Int,
+    val releaseUrl: String
+)
+
+private val otherApps = listOf(
+    OtherAppItem(
+        name = "WiFiDB",
+        version = "v1.4.1",
+        iconRes = R.drawable.ic_app_wifidb,
+        descRes = R.string.about_app_wifidb_desc,
+        releaseUrl = "https://github.com/amsi72/WiFiDB/releases/latest"
+    ),
+    OtherAppItem(
+        name = "CalcFloat",
+        version = "v1.3",
+        iconRes = R.drawable.ic_app_calcfloat,
+        descRes = R.string.about_app_calcfloat_desc,
+        releaseUrl = "https://github.com/amsi72/CalcFloat/releases/latest"
+    ),
+    OtherAppItem(
+        name = "ClipFloat",
+        version = "v1.2",
+        iconRes = R.drawable.ic_app_clipfloat,
+        descRes = R.string.about_app_clipfloat_desc,
+        releaseUrl = "https://github.com/amsi72/ClipFloat/releases/latest"
+    ),
+    OtherAppItem(
+        name = "Corte Rápido",
+        version = "v1.1",
+        iconRes = R.drawable.ic_app_corterapido,
+        descRes = R.string.about_app_corterapido_desc,
+        releaseUrl = "https://github.com/amsi72/CorteRapido/releases/latest"
+    ),
+    OtherAppItem(
+        name = "NotchKey",
+        version = "v1.0",
+        iconRes = R.drawable.ic_app_notchkey,
+        descRes = R.string.about_app_notchkey_desc,
+        releaseUrl = "https://github.com/amsi72/NotchKey/releases/latest"
+    )
+)
 
 @Composable
 fun AboutScreen(
@@ -175,7 +227,25 @@ fun AboutScreen(
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+            Text(
+                text = stringResource(R.string.about_other_apps_title),
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                otherApps.forEach { app ->
+                    OtherAppCard(app = app, onDownload = { openUrl(app.releaseUrl) })
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
             Image(
                 painter = painterResource(R.drawable.ic_amsi72_logo),
                 contentDescription = "AMSI72",
@@ -187,7 +257,68 @@ fun AboutScreen(
             HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
             Text(stringResource(R.string.about_copyright), fontSize = 12.sp, textAlign = TextAlign.Center)
             Text(stringResource(R.string.about_rights), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun OtherAppCard(
+    app: OtherAppItem,
+    onDownload: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onDownload)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Image(
+            painter = painterResource(app.iconRes),
+            contentDescription = app.name,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(app.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    text = app.version,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+            Text(
+                text = stringResource(app.descRes),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 15.sp
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
+            Text(
+                text = stringResource(R.string.about_app_download),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
         }
     }
 }

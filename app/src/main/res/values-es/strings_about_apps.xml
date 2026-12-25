@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_other_apps_title">Conoce mis otras apps</string>
+    <string name="about_app_download">Descargar</string>
+    <string name="about_app_wifidb_desc">Bóveda offline segura de redes y contraseñas Wi-Fi con AES-256-GCM, biometría, QR y copia cifrada.</string>
+    <string name="about_app_calcfloat_desc">Calculadora flotante redimensionable con control de opacidad, temas y cinta de historial.</string>
+    <string name="about_app_clipfloat_desc">Gestor flotante del portapapeles desde Quick Settings Tile con fijación y edición.</string>
+    <string name="about_app_corterapido_desc">Editor rápido de video offline sin anuncios: recorte preciso, unión, crop, silencios y división.</string>
+    <string name="about_app_notchkey_desc">Atajos por gestos en el notch o barra de estado con linterna, automatizaciones y QR offline.</string>
+</resources>

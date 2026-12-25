@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tl2_dns_rep_title">DNS Reputation</string>
+    <string name="tl2_dns_rep_check">CHECK</string>
+    <string name="tl2_dns_rep_header">DNS reputation of %1$s</string>
+    <string name="tl2_dns_rep_service">DNS Service</string>
+    <string name="tl2_dns_rep_url">DNS service web url</string>
+    <string name="tl2_dns_rep_status">Status</string>
+    <string name="tl2_dns_rep_success">Success</string>
+    <string name="tl2_dns_rep_blocked">Blocked</string>
+    <string name="tl2_dns_rep_error">Error / Timeout</string>
+    <string name="tl2_dns_rep_close">CLOSE</string>
+    <string name="tl2_dns_rep_checking">Querying servers…</string>
+    <string name="tl2_ping_avg">Average ping</string>
+    <string name="tl2_ping_loss">Packet loss</string>
+    <string name="tl2_ping_total_time">Total time</string>
+    <string name="tl2_ping_min">Minimum ping</string>
+    <string name="tl2_ping_max">Maximum ping</string>
+    <string name="tl2_ping_stddev">Std. Dev.</string>
+    <string name="tl2_ping_stats_title">Ping statistics of %1$s</string>
+    <string name="tl2_ping_rtt_title">Round-trip time of %1$s</string>
+    <string name="tl2_port_scanning">Scanning %1$s</string>
+    <string name="tl2_port_common_sub">Scan most scanned ports</string>
+    <string name="tl2_port_open_browser">Open in browser</string>
+    <string name="tl2_port_copy">Copy address</string>
+    <string name="tl2_whois_header">Whois info of %1$s</string>
+    <string name="tl2_whois_share">Share</string>
+</resources>
